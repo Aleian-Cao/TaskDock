@@ -1,0 +1,37 @@
+{
+  "version": "1.0",
+  "drift_max_commits": 3,
+  "seat_state_file": ".agent/sessions/AI-master-state.md",
+  "state_max_lines": 40,
+  "project_map_file": "PROJECT_MAP.md",
+  "agents_file": "AGENTS.md",
+  "logs_dir": ".agent/logs",
+  "protected_branches": [
+    "main",
+    "master"
+  ],
+  "tester_branch_patterns": [
+    "review/*"
+  ],
+  "worker_branch_patterns": [
+    "worker/*",
+    "feat/*-w[0-9]*"
+  ],
+  "version_files": [
+    "Cargo.toml",
+    "src-tauri/tauri.conf.json",
+    "web/package.json"
+  ],
+  "release_dirs": [
+    "tools/"
+  ],
+  "root_md_allowlist": [
+    "PROJECT_MAP.md",
+    "AGENTS.md",
+    "README.md",
+    "CLAUDE.md",
+    "CHANGELOG.md"
+  ],
+  "central_cli_path": "",
+  "fallback_sha256": "be0d6018743af13981f420250eb2f9b62681e73b2ab35597b3cc551bf9131e8b"
+}

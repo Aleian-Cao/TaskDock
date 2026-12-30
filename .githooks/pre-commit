@@ -1,9 +1,35 @@
-#!/bin/sh
-if command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
-  exec python .githooks/pre_commit.py
-elif command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
-  exec python3 .githooks/pre_commit.py
+#!/usr/bin/env sh
+# Dual fail-closed pre-commit hook for TaskDock Public Hub:
+#   1. Public secret & machine-local private-term gate (.githooks/pre_commit.py)
+#   2. Master Governance Guard M23 (central CLI via AEOS_HUB_ROOT or vendored fallback)
+set -eu
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+PY=""
+for c in python python3 py; do
+  if "$c" -c "import sys" >/dev/null 2>&1; then PY="$c"; break; fi
+done
+if [ -z "$PY" ]; then
+  echo "PRE-COMMIT BLOCKED: no working Python 3 interpreter found in PATH." >&2
+  exit 1
+fi
+
+# Gate 1: Public Hub secret + local private-term blocker
+"$PY" -I -X utf8 "$REPO_ROOT/.githooks/pre_commit.py"
+
+# Gate 2: Master Governance Guard M23 (zero hardcoded local paths)
+CENTRAL=""
+if [ -n "${AEOS_HUB_ROOT:-}" ] && [ -f "${AEOS_HUB_ROOT}/.agent/tools/master_guard/master_guard.py" ]; then
+  CENTRAL="${AEOS_HUB_ROOT}/.agent/tools/master_guard/master_guard.py"
+fi
+
+FALLBACK="$REPO_ROOT/.githooks/master_guard_fallback.py"
+
+if [ -n "$CENTRAL" ]; then
+  exec "$PY" -I -X utf8 "$CENTRAL" pre-commit --repo "$REPO_ROOT"
+elif [ -f "$FALLBACK" ]; then
+  exec "$PY" -I -X utf8 "$FALLBACK" pre-commit --repo "$REPO_ROOT"
 else
-  echo "PRE-COMMIT BLOCKED: working python interpreter not found." >&2
+  echo "MASTER GUARD: neither AEOS_HUB_ROOT CLI nor vendored fallback found — failing closed." >&2
   exit 1
 fi
