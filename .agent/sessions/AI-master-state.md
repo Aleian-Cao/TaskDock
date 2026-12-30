@@ -8,12 +8,12 @@
 5. docs/GITHUB_SYNC_GUIDE.md            ← hợp đồng đồng bộ đa máy TD1:... & Private Hub (tùy chọn)
 
 ## Trạng thái hiện tại (delta chưa vào file chung)
-- Nhánh `feat/v0.3-dev` triển khai trọn bộ **TaskDock v0.3.0**: Smart Task Intake (Text + `Ctrl+V` Vision `<= 1280px` + bảng duyệt G2), bảo mật NDA nhiều lớp (`private_ai_only`, LAN→WAN, `[REDACTED_SECRET]`, Windows DPAPI `ai-secret.dpapi`), nạp cấu hình nhóm không chứa khóa (`ai-profile.json` / `TDAI1:...`), chế độ 1 máy không cần GitHub, Local Agent REST API (`127.0.0.1:47821/v1`, Bearer, không CORS, chặn `DELETE`/shell `/run`), và nâng cấp `taskdock-cli` (`focus`/`unfocus`/`defer`/`intake`/`api-info`).
-- Tài liệu công khai (`docs/LOCAL_AI_AND_AGENT_API.md`, `docs/ARCHITECTURE.md`, `README.md`, `tools/README_INSTALL.txt`, `tools/build_release.ps1`, `tools/installer.nsi`) đã cập nhật chuẩn `v0.3.0` và sạch 100% thông tin nội bộ.
-- Chờ cổng kiểm chứng độc lập hoàn tất `cargo test`, `npm test`, ảnh chụp Edge headless, quét rò rỉ Public Hub (`0` hits), `master_guard preflight` (`STATUS: READY`) và xuất GitHub Release `v0.3.0`.
+- **TaskDock v0.3.0** đã phát hành lên GitHub (`Aleian-Cao/TaskDock` tag `v0.3.0`, NSIS `.exe` + Portable `.zip` + `SHA256SUMS.txt`).
+- Nhánh `feat/v0.3-dev` vừa hoàn tất đợt dọn **Anti-AI-UI & Information Density** sau kiểm tra thực tế của Owner: xóa toàn bộ `Sparkles` + thêm luật cấm vào `web/scripts/check-contracts.mjs`, nén `SettingsTab.tsx` xuống 1 bảng phẳng `divide-y` gọn trong 1 màn hình (`scrollRatio = 1.0`, cấu hình nâng cao thu gọn trong `<details>`), nén `SmartIntakeModal.tsx` thành bảng phẳng không card lồng card và bỏ badge `confidence` pastel, sửa tràn/cắt chữ dropdown ở cả `1280px` và `375px`, giữ nguyên 100% token INS Mode, cổng G2 và kiểm soát bảo mật NDA/DPAPI.
+- Bản `target/release/TaskDock.exe` đã biên dịch lại và chạy thật kèm Local Agent API (`127.0.0.1:47821/v1`).
 
 ## Quyết định chờ Owner
-- Xác nhận phát hành GitHub Release `v0.3.0` sau khi cổng kiểm chứng báo PASS, và chọn ưu tiên đầu tiên cho `v0.4.0` (Update Checker opt-in hay MCP adapter qua Local Agent API).
+- Sau khi kiểm tra giao diện mới trên `TaskDock.exe` đang ghim taskbar, chốt có đóng gói phát hành `v0.3.1` (NSIS + Portable) lên GitHub Release không, và chọn hạng mục mở đầu `v0.4.0` (Update Checker opt-in hay MCP adapter).
 
 ## Việc đầu tiên của phiên sau
 - Chạy `python -I -X utf8 .githooks/master_guard_fallback.py preflight --repo .` (xác nhận `STATUS: READY`, `drift = 0`), kiểm tra phản hồi dùng thật `v0.3.0` (Smart Task Intake Vision + Local Agent API từ các ghế AI-master) trước khi mở nhánh `v0.4.0`.

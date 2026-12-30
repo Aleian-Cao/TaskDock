@@ -2,10 +2,10 @@ import {
   Archive,
   Check,
   FolderPlus,
+  ListPlus,
   Plus,
   RotateCcw,
   Search,
-  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -215,7 +215,7 @@ export function TodosTab({
             onClick={onOpenIntake}
             className="td-surface td-border inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-1 text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
           >
-            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <ListPlus className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{t.todos.smartIntakeBtn}</span>
           </button>
           <button

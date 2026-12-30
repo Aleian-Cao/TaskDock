@@ -196,6 +196,9 @@ for (const f of files) {
   if (/from-purple-|via-purple-|to-purple-|from-indigo-500/.test(text)) {
     errors.push(`${rel}: avoid generic purple-indigo gradient`);
   }
+  if (/\bSparkles\b/.test(text)) {
+    errors.push(`${rel}: avoid AI-slop Sparkles icon (anti-ai-ui §4.A)`);
+  }
   if (/['"`]\+15p['"`]/.test(text)) {
     errors.push(`${rel}: ambiguous '+15p' label found`);
   }

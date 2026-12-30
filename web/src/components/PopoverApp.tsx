@@ -3,10 +3,10 @@ import {
   CheckCircle2,
   Copy,
   FolderOpen,
+  ListPlus,
   Maximize2,
   Play,
   Plus,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -293,7 +293,7 @@ export function PopoverApp() {
             title={t.popover.smartIntakeAria}
             className="td-chrome-btn mr-1 inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium"
           >
-            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <ListPlus className="h-3 w-3" aria-hidden="true" />
             <span>{t.todos.smartIntakeBtn}</span>
           </button>
           <button

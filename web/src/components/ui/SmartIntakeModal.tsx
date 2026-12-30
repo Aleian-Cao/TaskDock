@@ -2,11 +2,9 @@ import {
   AlertTriangle,
   ArrowLeft,
   ImagePlus,
+  ListPlus,
   Loader2,
   Settings,
-  ShieldAlert,
-  ShieldCheck,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -46,7 +44,6 @@ interface EditableProposalRow {
   duplicateOfTodoId: string | null;
   duplicateOfTitle: string | null;
   duplicateReason: string | null;
-  confidence: 'high' | 'medium' | 'low';
 }
 
 const MAX_IMAGES = 3;
@@ -66,7 +63,7 @@ function buildEditableRows(tasks: ProposedTask[], snap: Snapshot): EditablePropo
 
     return {
       key: `row-${idx}-${task.title.slice(0, 16)}`,
-      // UX: G2 duplicate protection — default unchecked whenever potential duplicate detected.
+      // G2 duplicate guard: potential duplicates default unchecked so users never create accidental dupes.
       checked: !task.duplicateOfTodoId,
       title: task.title,
       clusterChoice,
@@ -78,12 +75,11 @@ function buildEditableRows(tasks: ProposedTask[], snap: Snapshot): EditablePropo
       duplicateOfTodoId: task.duplicateOfTodoId,
       duplicateOfTitle: task.duplicateOfTitle,
       duplicateReason: task.duplicateReason,
-      confidence: task.confidence,
     };
   });
 }
 
-// UX: G2 Plan-and-Execute modal — Input (Text + Ctrl+V Vision) -> Human-reviewed preview table -> Batch commit with Undo.
+// UX: High-density G2 Plan-and-Execute intake modal (zero sparkles, zero nested cards, single hairline status strip).
 export function SmartIntakeModal({
   open,
   snap,
@@ -163,9 +159,7 @@ export function SmartIntakeModal({
     }
     if (imgBlobs.length > 0) {
       const plainText = e.clipboardData.getData('text/plain');
-      if (!plainText) {
-        e.preventDefault();
-      }
+      if (!plainText) e.preventDefault();
       void appendImageBlobs(imgBlobs);
     }
   };
@@ -197,7 +191,6 @@ export function SmartIntakeModal({
       setRows(buildEditableRows(res.tasks, snap));
       setStep('preview');
     } catch (e: unknown) {
-      // Preserve text, hint, and images so user never loses pasted work on failure.
       setAnalyzeError(String(e));
     } finally {
       setAnalyzing(false);
@@ -230,10 +223,7 @@ export function SmartIntakeModal({
       });
       const res = await commitIntakeTasks(payload);
       onRefresh();
-      if (res.lastUndo) {
-        onUndoCreated(res.lastUndo);
-      }
-      // Reset state cleanly after successful batch save
+      if (res.lastUndo) onUndoCreated(res.lastUndo);
       setStep('input');
       setText('');
       setHint('');
@@ -255,28 +245,54 @@ export function SmartIntakeModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3"
       role="dialog"
       aria-modal="true"
       aria-labelledby="smart-intake-title"
       data-smart-intake-modal="true"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !saving) {
-          onClose();
-        }
+        if (e.target === e.currentTarget && !saving) onClose();
       }}
     >
-      <div className="td-surface td-border flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-lg border shadow-lg">
-        {/* Header */}
-        <div className="td-border td-surface-subtle flex items-center justify-between gap-2 border-b px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2">
-            <Sparkles className="h-4 w-4 shrink-0 text-blue-600 dark:text-blue-400" aria-hidden="true" />
-            <h2 id="smart-intake-title" className="truncate text-[13px] font-semibold">
+      <div className="td-surface td-border flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-md border shadow-lg">
+        {/* Single compact 38px header merging title + privacy status dot (zero extra pastel banner slab) */}
+        <div
+          data-privacy-banner="true"
+          className="td-border td-surface-subtle flex items-center justify-between gap-2 border-b px-3.5 py-2"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <ListPlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            <h2 id="smart-intake-title" className="text-[13px] font-semibold">
               {t.intake.title}
             </h2>
-            <span className="td-muted hidden font-mono text-[11px] sm:inline">
+            <span className="td-muted text-[11px]">
               · {step === 'input' ? t.intake.stepInput : t.intake.stepPreview}
             </span>
+            <span className="td-muted hidden sm:inline">|</span>
+            <span
+              className={`inline-flex items-center gap-1.5 text-[11px] font-medium ${
+                snap.aiPrivateOnly
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : 'text-amber-700 dark:text-amber-300'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  snap.aiPrivateOnly ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-500'
+                }`}
+                aria-hidden="true"
+              />
+              <span>
+                {snap.aiPrivateOnly
+                  ? t.intake.privacyPrivateBadge
+                  : t.intake.privacyCustomCloudBadge}
+              </span>
+            </span>
+            {(profileLabel || modelLabel) && (
+              <span className="td-muted hidden font-mono text-[10.5px] md:inline">
+                · {[profileLabel, modelLabel].filter(Boolean).join(' · ')}
+              </span>
+            )}
           </div>
           <button
             type="button"
@@ -285,80 +301,37 @@ export function SmartIntakeModal({
             aria-label={t.common.close}
             className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit disabled:opacity-40 dark:hover:bg-white/5"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Privacy Trust Banner (always visible) */}
-        <div
-          data-privacy-banner="true"
-          className={`flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2 text-[11.5px] ${
-            snap.aiPrivateOnly
-              ? 'border-emerald-500/35 bg-emerald-50 text-emerald-950 dark:bg-emerald-950/50 dark:text-emerald-100'
-              : 'border-amber-500/45 bg-amber-50 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100'
-          }`}
-        >
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {snap.aiPrivateOnly ? (
-              <ShieldCheck
-                className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-400"
-                aria-hidden="true"
-              />
-            ) : (
-              <AlertTriangle
-                className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
-                aria-hidden="true"
-              />
-            )}
-            <span className="font-semibold">
-              {snap.aiPrivateOnly
-                ? t.intake.privacyPrivateBadge
-                : t.intake.privacyCustomCloudBadge}
-            </span>
-            {profileLabel && (
-              <span className="font-mono text-[11px] opacity-90">· {profileLabel}</span>
-            )}
-          </div>
-          {modelLabel && (
-            <span className="rounded border border-current/25 px-1.5 py-0.5 font-mono text-[10.5px] font-medium">
-              {modelLabel}
-            </span>
-          )}
-        </div>
-
-        {/* Inline setup notice when AI endpoint or DPAPI API key is not configured */}
+        {/* Inline hairline setup prompt when AI key/endpoint missing */}
         {!snap.aiConfigured && (
           <div
             role="alert"
-            className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/45 bg-amber-50 px-4 py-2.5 text-[11.5px] text-amber-950 dark:bg-amber-950/60 dark:text-amber-100"
+            className="td-border flex flex-wrap items-center justify-between gap-2 border-b border-l-2 border-l-amber-500 px-3.5 py-2 text-[11.5px]"
           >
-            <div className="flex min-w-0 flex-1 items-start gap-2">
-              <AlertTriangle
-                className="mt-0.5 h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
-                aria-hidden="true"
-              />
-              <span>
-                {!snap.aiHasApiKey ? t.intake.setupMissingKey : t.intake.setupMissingEndpoint}
-              </span>
-            </div>
+            <span className="min-w-0 flex-1">
+              {!snap.aiHasApiKey ? t.intake.setupMissingKey : t.intake.setupMissingEndpoint}
+            </span>
             <button
               type="button"
               onClick={() => {
                 onClose();
                 onOpenSettings();
               }}
-              className="td-cta inline-flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold"
+              className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
             >
-              <Settings className="h-3.5 w-3.5" aria-hidden="true" />
+              <Settings className="h-3 w-3" aria-hidden="true" />
               {t.intake.openAiSettingsBtn}
             </button>
           </div>
         )}
 
         {/* Body */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 overflow-y-auto">
           {step === 'input' ? (
-            <div className="space-y-3" data-intake-step="input" onPaste={handlePaste}>
+            <div className="space-y-3 p-3.5" data-intake-step="input" onPaste={handlePaste}>
               <div>
                 <label
                   htmlFor="smart-intake-text"
@@ -374,91 +347,83 @@ export function SmartIntakeModal({
                   onChange={(e) => setText(e.target.value)}
                   placeholder={t.intake.textPlaceholder}
                   disabled={analyzing}
-                  className="td-surface td-border w-full resize-y rounded border px-3 py-2 text-[12.5px] leading-relaxed placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none disabled:opacity-60"
+                  className="td-surface td-border w-full resize-y rounded border px-2.5 py-2 text-[12.5px] leading-relaxed placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none disabled:opacity-60"
                 />
               </div>
 
-              {/* Screenshot attachments (Ctrl+V or File upload, max 3) */}
-              <div className="space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <input
-                      ref={fileInputRef}
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={handleFileChange}
-                      className="hidden"
-                    />
-                    <button
-                      type="button"
-                      disabled={analyzing || images.length >= MAX_IMAGES}
-                      onClick={() => fileInputRef.current?.click()}
-                      className="td-surface td-border inline-flex items-center gap-1.5 rounded border px-2.5 py-1 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-                    >
-                      <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
-                      <span>
-                        {t.intake.attachImageBtn} ({images.length}/{MAX_IMAGES})
-                      </span>
-                    </button>
-                    <span className="td-muted text-[11px]">{t.intake.attachHint}</span>
-                  </div>
+              {/* Compact single row: attach screenshot + optional context side-by-side */}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-12 sm:items-center">
+                <div className="flex flex-wrap items-center gap-2 sm:col-span-5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={analyzing || images.length >= MAX_IMAGES}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="td-surface td-border inline-flex shrink-0 items-center gap-1.5 rounded border px-2 py-1 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>
+                      {t.intake.attachImageBtn} ({images.length}/{MAX_IMAGES})
+                    </span>
+                  </button>
+                  <span className="td-muted text-[10.5px]">Ctrl+V · ≤1280px</span>
                 </div>
 
-                {imageNotice && (
-                  <p className="text-[11px] text-amber-700 dark:text-amber-300">{imageNotice}</p>
-                )}
+                <div className="sm:col-span-7">
+                  <input
+                    id="smart-intake-hint"
+                    type="text"
+                    value={hint}
+                    onChange={(e) => setHint(e.target.value)}
+                    placeholder={t.intake.hintPlaceholder}
+                    aria-label={t.intake.hintLabel}
+                    disabled={analyzing}
+                    className="td-surface td-border w-full rounded border px-2.5 py-1 text-[11.5px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none disabled:opacity-60"
+                  />
+                </div>
+              </div>
 
-                {images.length > 0 && (
-                  <div className="flex flex-wrap gap-2" data-intake-thumbnails="true">
-                    {images.map((img, idx) => (
-                      <div
-                        key={`${idx}-${img.sizeKb}-${img.width}`}
-                        className="td-surface-subtle td-border relative flex items-center gap-2 rounded border p-1.5 pr-7"
-                      >
-                        <img
-                          src={img.dataUrl}
-                          alt=""
-                          className="td-border h-12 w-16 shrink-0 rounded border object-cover"
-                        />
-                        <div className="font-mono text-[10.5px] leading-tight">
-                          <div className="font-medium">
-                            {img.width}×{img.height}
-                          </div>
-                          <div className="td-muted">{img.sizeKb} KB</div>
+              {imageNotice && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{imageNotice}</p>
+              )}
+
+              {images.length > 0 && (
+                <div className="flex flex-wrap gap-2" data-intake-thumbnails="true">
+                  {images.map((img, idx) => (
+                    <div
+                      key={`${idx}-${img.sizeKb}-${img.width}`}
+                      className="td-surface-subtle td-border relative flex items-center gap-2 rounded border p-1 pr-6"
+                    >
+                      <img
+                        src={img.dataUrl}
+                        alt=""
+                        className="td-border h-10 w-14 shrink-0 rounded border object-cover"
+                      />
+                      <div className="font-mono text-[10px] leading-tight">
+                        <div>
+                          {img.width}×{img.height}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveImage(idx)}
-                          aria-label={t.intake.removeImageAria}
-                          className="td-muted absolute right-1 top-1 rounded p-0.5 hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
-                        >
-                          <X className="h-3 w-3" aria-hidden="true" />
-                        </button>
+                        <div className="td-muted">{img.sizeKb} KB</div>
                       </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {/* Optional short context */}
-              <div>
-                <label
-                  htmlFor="smart-intake-hint"
-                  className="td-muted mb-1 block text-[11px] font-semibold"
-                >
-                  {t.intake.hintLabel}
-                </label>
-                <input
-                  id="smart-intake-hint"
-                  type="text"
-                  value={hint}
-                  onChange={(e) => setHint(e.target.value)}
-                  placeholder={t.intake.hintPlaceholder}
-                  disabled={analyzing}
-                  className="td-surface td-border w-full rounded border px-2.5 py-1.5 text-[12px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none disabled:opacity-60"
-                />
-              </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveImage(idx)}
+                        aria-label={t.intake.removeImageAria}
+                        className="td-muted absolute right-1 top-1 rounded p-0.5 hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {analyzeError && (
                 <ErrorCard3Part
@@ -469,30 +434,30 @@ export function SmartIntakeModal({
                 />
               )}
 
-              <p className="td-muted text-[11px]">{t.intake.redactionNote}</p>
+              <p className="td-muted text-[10.5px]">{t.intake.redactionNote}</p>
             </div>
           ) : (
-            <div className="space-y-3" data-intake-step="preview">
-              {/* Step 2 Meta bar: LAN/WAN, model, latency, X-Request-ID, Redaction pill */}
+            <div data-intake-step="preview">
+              {/* Single compact 28px hairline status strip merging endpoint + latency + redaction + count */}
               {result && (
-                <div className="td-surface-subtle td-border flex flex-wrap items-center justify-between gap-2 rounded border px-3 py-2 text-[11px]">
+                <div className="td-border flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center gap-2 font-mono">
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
-                        result.endpointKind === 'lan'
-                          ? 'bg-emerald-700 text-white'
-                          : 'bg-blue-600 text-white'
-                      }`}
-                    >
-                      {result.endpointKind === 'lan'
-                        ? t.intake.endpointLan
-                        : t.intake.endpointWan}
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                      {result.endpointKind === 'lan' ? t.intake.endpointLan : t.intake.endpointWan}
                     </span>
-                    <span className="font-semibold">{result.model}</span>
+                    <span className="td-muted">·</span>
+                    <span>{result.model}</span>
                     <span className="td-muted tabular-nums">{result.durationMs} ms</span>
                     {result.requestId && (
-                      <span className="td-muted">
-                        {t.intake.requestIdPrefix}: {result.requestId}
+                      <span className="td-muted hidden sm:inline">· {result.requestId}</span>
+                    )}
+                    {result.redactedCount > 0 && (
+                      <span
+                        data-redacted-banner="true"
+                        title={result.redactedKinds.join(', ')}
+                        className="font-sans font-medium text-amber-700 dark:text-amber-300"
+                      >
+                        · {t.intake.redactedNotice(result.redactedCount)}
                       </span>
                     )}
                   </div>
@@ -502,184 +467,144 @@ export function SmartIntakeModal({
                 </div>
               )}
 
-              {result && result.redactedCount > 0 && (
-                <div
-                  role="status"
-                  data-redacted-banner="true"
-                  title={result.redactedKinds.join(', ')}
-                  className="flex items-center gap-2 rounded border border-amber-500/45 bg-amber-50 px-3 py-1.5 text-[11.5px] font-medium text-amber-950 dark:bg-amber-950/60 dark:text-amber-100"
-                >
-                  <ShieldAlert
-                    className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300"
-                    aria-hidden="true"
+              {commitError && (
+                <div className="p-3">
+                  <ErrorCard3Part
+                    title={t.intake.commitErrorTitle}
+                    cause={commitError}
+                    actionLabel={t.common.retry}
+                    onAction={() => void handleCommit()}
                   />
-                  <span>{t.intake.redactedNotice(result.redactedCount)}</span>
-                  {result.redactedKinds.length > 0 && (
-                    <span className="font-mono text-[10.5px] opacity-80">
-                      ({result.redactedKinds.join(', ')})
-                    </span>
-                  )}
                 </div>
               )}
 
-              {commitError && (
-                <ErrorCard3Part
-                  title={t.intake.commitErrorTitle}
-                  cause={commitError}
-                  actionLabel={t.common.retry}
-                  onAction={() => void handleCommit()}
-                />
-              )}
-
-              {/* Empty state when AI extracted 0 tasks */}
               {rows.length === 0 ? (
-                <div className="td-border rounded-md border border-dashed p-8 text-center">
+                <div className="p-8 text-center">
                   <p className="text-sm font-semibold">{t.intake.emptyExtractTitle}</p>
                   <p className="td-muted mt-1 text-xs">{t.intake.emptyExtractDesc}</p>
                   <button
                     type="button"
                     onClick={() => setStep('input')}
-                    className="td-border mt-3 inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                    className="td-border mt-3 inline-flex items-center gap-1.5 rounded border px-3 py-1 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5"
                   >
                     <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                     {t.intake.backToEditBtn}
                   </button>
                 </div>
               ) : (
-                <div className="td-border overflow-hidden rounded-md border">
-                  <div className="td-border td-surface-subtle flex items-center justify-between border-b px-3 py-1.5 text-[10.5px] font-semibold uppercase tracking-wide">
-                    <span className="td-muted">{t.intake.colTask}</span>
-                    <span className="td-muted hidden sm:inline">
-                      {t.intake.colCluster} · {t.intake.colPriority} · {t.intake.colDue} ·{' '}
-                      {t.intake.colFocus}
-                    </span>
+                <div className="overflow-x-auto">
+                  {/* Flat high-density hairline table — zero nested cards, zero confidence pastel pills */}
+                  <div className="td-border td-surface-subtle hidden gap-2 border-b px-3.5 py-1 text-[10px] font-semibold uppercase tracking-wider sm:grid sm:grid-cols-[minmax(0,1fr)_144px_104px_124px_54px]">
+                    <span className="td-muted pl-5">{t.intake.colTask}</span>
+                    <span className="td-muted">{t.intake.colCluster}</span>
+                    <span className="td-muted">{t.intake.colPriority}</span>
+                    <span className="td-muted">{t.intake.colDue}</span>
+                    <span className="td-muted text-right">{t.intake.colFocus}</span>
                   </div>
                   <div className="divide-y divide-[var(--td-border)]">
                     {rows.map((row, idx) => (
                       <div
                         key={row.key}
                         data-intake-row={idx}
-                        className={`space-y-2 px-3 py-2.5 ${
-                          row.checked ? '' : 'opacity-75'
+                        className={`grid grid-cols-1 items-start gap-1.5 px-3.5 py-2 sm:grid-cols-[minmax(0,1fr)_144px_104px_124px_54px] sm:gap-2 ${
+                          row.checked ? '' : 'opacity-60'
                         }`}
                       >
-                        <div className="flex items-start gap-2.5">
+                        <div className="flex min-w-0 items-start gap-2">
                           <input
                             type="checkbox"
                             checked={row.checked}
                             aria-label={`${t.intake.selectAllLabel}: ${row.title}`}
                             onChange={(e) => updateRow(idx, { checked: e.target.checked })}
-                            className="mt-1.5 h-3.5 w-3.5 shrink-0 cursor-pointer"
+                            className="mt-1 h-3.5 w-3.5 shrink-0 cursor-pointer"
                           />
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <input
-                                type="text"
-                                value={row.title}
-                                onChange={(e) => updateRow(idx, { title: e.target.value })}
-                                aria-label={t.todos.titleLabel}
-                                className="td-surface td-border min-w-0 flex-1 rounded border px-2 py-1 text-[12.5px] font-medium focus:border-[var(--td-focus)] focus:outline-none"
-                              />
-                              <span
-                                className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-                                  row.confidence === 'high'
-                                    ? 'border-emerald-500/35 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-200'
-                                    : row.confidence === 'medium'
-                                      ? 'border-blue-500/35 bg-blue-50 text-blue-800 dark:bg-blue-950/50 dark:text-blue-200'
-                                      : 'border-amber-500/45 bg-amber-50 text-amber-900 dark:bg-amber-950/50 dark:text-amber-200'
-                                }`}
-                              >
-                                {row.confidence === 'high'
-                                  ? t.intake.confidenceHigh
-                                  : row.confidence === 'medium'
-                                    ? t.intake.confidenceMedium
-                                    : t.intake.confidenceLow}
-                              </span>
-                            </div>
-
-                            {row.duplicateOfTodoId && (
-                              <div
-                                data-duplicate-pill="true"
-                                className="inline-flex flex-wrap items-center gap-1.5 rounded border border-amber-500/50 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-950 dark:bg-amber-950/60 dark:text-amber-100"
-                              >
-                                <AlertTriangle
-                                  className="h-3 w-3 shrink-0 text-amber-700 dark:text-amber-300"
-                                  aria-hidden="true"
-                                />
-                                <span className="font-semibold">
-                                  {t.intake.duplicateWarning(
-                                    row.duplicateOfTitle || row.duplicateOfTodoId
-                                  )}
-                                </span>
-                                {row.duplicateReason && (
-                                  <span className="opacity-85">— {row.duplicateReason}</span>
-                                )}
-                              </div>
-                            )}
-
-                            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                              <select
-                                value={row.clusterChoice}
-                                aria-label={t.intake.colCluster}
-                                onChange={(e) =>
-                                  updateRow(idx, { clusterChoice: e.target.value })
-                                }
-                                className="td-surface td-border rounded border px-2 py-1 text-[11.5px] sm:col-span-4"
-                              >
-                                {snap.clusters.map((c) => (
-                                  <option key={c.id} value={c.id}>
-                                    {c.name}
-                                  </option>
-                                ))}
-                                {row.suggestedNewCluster && (
-                                  <option value={NEW_CLUSTER_SENTINEL}>
-                                    {t.intake.newClusterOption(row.suggestedNewCluster)}
-                                  </option>
-                                )}
-                              </select>
-
-                              <select
-                                value={row.priority}
-                                aria-label={t.intake.colPriority}
-                                onChange={(e) =>
-                                  updateRow(idx, { priority: e.target.value as Priority })
-                                }
-                                className="td-surface td-border rounded border px-2 py-1 text-[11.5px] sm:col-span-3"
-                              >
-                                <option value="high">{t.todos.priorityHigh}</option>
-                                <option value="normal">{t.todos.priorityNormal}</option>
-                                <option value="low">{t.todos.priorityLow}</option>
-                              </select>
-
-                              <input
-                                type="date"
-                                value={row.dueDate}
-                                aria-label={t.intake.colDue}
-                                onChange={(e) => updateRow(idx, { dueDate: e.target.value })}
-                                className="td-surface td-border rounded border px-2 py-1 font-mono text-[11px] sm:col-span-3"
-                              />
-
-                              <label className="flex cursor-pointer items-center gap-1.5 px-1 text-[11.5px] sm:col-span-2">
-                                <input
-                                  type="checkbox"
-                                  checked={row.focusToday}
-                                  onChange={(e) =>
-                                    updateRow(idx, { focusToday: e.target.checked })
-                                  }
-                                />
-                                <span className="truncate">{t.intake.colFocus}</span>
-                              </label>
-                            </div>
-
+                          <div className="min-w-0 flex-1 space-y-0.5">
+                            <input
+                              type="text"
+                              value={row.title}
+                              onChange={(e) => updateRow(idx, { title: e.target.value })}
+                              aria-label={t.todos.titleLabel}
+                              className="w-full rounded border border-transparent bg-transparent px-1 py-0.5 text-[12.5px] font-medium hover:border-[var(--td-border)] focus:border-[var(--td-focus)] focus:outline-none"
+                            />
                             <input
                               type="text"
                               value={row.notes}
                               onChange={(e) => updateRow(idx, { notes: e.target.value })}
                               placeholder={t.todos.notesLabel}
                               aria-label={t.todos.notesLabel}
-                              className="td-border w-full rounded border bg-transparent px-2 py-1 text-[11.5px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+                              className="td-muted w-full rounded border border-transparent bg-transparent px-1 py-0 text-[11px] placeholder:text-[#8b94a3]/70 hover:border-[var(--td-border)] focus:border-[var(--td-focus)] focus:text-[color:var(--td-text)] focus:outline-none"
                             />
+                            {row.duplicateOfTodoId && (
+                              <div
+                                data-duplicate-pill="true"
+                                className="flex items-center gap-1 px-1 text-[10.5px] font-medium text-amber-700 dark:text-amber-300"
+                              >
+                                <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                                <span className="truncate">
+                                  {t.intake.duplicateWarning(
+                                    row.duplicateOfTitle || row.duplicateOfTodoId
+                                  )}
+                                  {row.duplicateReason ? ` — ${row.duplicateReason}` : ''}
+                                </span>
+                              </div>
+                            )}
                           </div>
+                        </div>
+
+                        <div className="pl-5 sm:pl-0">
+                          <select
+                            value={row.clusterChoice}
+                            aria-label={t.intake.colCluster}
+                            onChange={(e) => updateRow(idx, { clusterChoice: e.target.value })}
+                            className="td-surface td-border w-full rounded border px-1.5 py-1 text-[11px]"
+                          >
+                            {snap.clusters.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                            {row.suggestedNewCluster && (
+                              <option value={NEW_CLUSTER_SENTINEL}>
+                                {t.intake.newClusterOption(row.suggestedNewCluster)}
+                              </option>
+                            )}
+                          </select>
+                        </div>
+
+                        <div className="pl-5 sm:pl-0">
+                          <select
+                            value={row.priority}
+                            aria-label={t.intake.colPriority}
+                            onChange={(e) =>
+                              updateRow(idx, { priority: e.target.value as Priority })
+                            }
+                            className="td-surface td-border w-full rounded border px-1.5 py-1 text-[11px]"
+                          >
+                            <option value="high">{t.todos.priorityHigh}</option>
+                            <option value="normal">{t.todos.priorityNormal}</option>
+                            <option value="low">{t.todos.priorityLow}</option>
+                          </select>
+                        </div>
+
+                        <div className="pl-5 sm:pl-0">
+                          <input
+                            type="date"
+                            value={row.dueDate}
+                            aria-label={t.intake.colDue}
+                            onChange={(e) => updateRow(idx, { dueDate: e.target.value })}
+                            className="td-surface td-border w-full rounded border px-1.5 py-1 font-mono text-[10.5px]"
+                          />
+                        </div>
+
+                        <div className="flex items-center pl-5 sm:justify-end sm:pl-0 sm:pt-1">
+                          <label className="inline-flex cursor-pointer items-center gap-1 text-[11px]">
+                            <input
+                              type="checkbox"
+                              checked={row.focusToday}
+                              onChange={(e) => updateRow(idx, { focusToday: e.target.checked })}
+                            />
+                            <span className="sm:hidden">{t.intake.colFocus}</span>
+                          </label>
                         </div>
                       </div>
                     ))}
@@ -690,15 +615,15 @@ export function SmartIntakeModal({
           )}
         </div>
 
-        {/* Footer actions */}
-        <div className="td-border td-surface-subtle flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5">
+        {/* Footer — strictly 1 primary CTA */}
+        <div className="td-border td-surface-subtle flex flex-wrap items-center justify-between gap-2 border-t px-3.5 py-2">
           {step === 'input' ? (
             <>
               <button
                 type="button"
                 disabled={analyzing}
                 onClick={onClose}
-                className="td-surface td-border rounded border px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                className="td-muted rounded px-2.5 py-1 text-xs font-medium hover:bg-black/5 hover:text-inherit disabled:opacity-40 dark:hover:bg-white/5"
               >
                 {t.common.cancel}
               </button>
@@ -709,13 +634,9 @@ export function SmartIntakeModal({
                   analyzing || !snap.aiConfigured || (!text.trim() && images.length === 0)
                 }
                 onClick={() => void handleAnalyze()}
-                className="td-cta inline-flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                className="td-cta inline-flex items-center gap-1.5 rounded px-3 py-1 text-xs font-semibold disabled:opacity-40"
               >
-                {analyzing ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                )}
+                {analyzing && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                 <span>{analyzing ? t.intake.analyzingBtn : t.intake.analyzeBtn}</span>
               </button>
             </>
@@ -728,7 +649,7 @@ export function SmartIntakeModal({
                   setCommitError(null);
                   setStep('input');
                 }}
-                className="td-surface td-border inline-flex items-center gap-1.5 rounded border px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                className="td-muted inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-medium hover:bg-black/5 hover:text-inherit disabled:opacity-40 dark:hover:bg-white/5"
               >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 {t.intake.backToEditBtn}
@@ -738,7 +659,7 @@ export function SmartIntakeModal({
                   type="button"
                   disabled={saving}
                   onClick={onClose}
-                  className="td-surface td-border rounded border px-3 py-1.5 text-xs font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                  className="td-muted rounded px-2.5 py-1 text-xs font-medium hover:bg-black/5 hover:text-inherit disabled:opacity-40 dark:hover:bg-white/5"
                 >
                   {t.common.cancel}
                 </button>
@@ -747,7 +668,7 @@ export function SmartIntakeModal({
                   data-intake-commit-btn="true"
                   disabled={saving || selectedRows.length === 0}
                   onClick={() => void handleCommit()}
-                  className="td-cta inline-flex items-center gap-1.5 rounded px-3.5 py-1.5 text-xs font-semibold disabled:opacity-40"
+                  className="td-cta inline-flex items-center gap-1.5 rounded px-3 py-1 text-xs font-semibold disabled:opacity-40"
                 >
                   {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                   <span>
