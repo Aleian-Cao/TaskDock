@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/check-contracts.mjs"
+    "test": "node scripts/check-contracts.mjs && node scripts/verify-seasonal.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

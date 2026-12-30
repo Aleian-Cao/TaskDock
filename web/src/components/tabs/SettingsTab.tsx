@@ -18,6 +18,7 @@ import {
   setRemoteUrl,
   syncNow,
 } from '../../lib/host';
+import { ALL_HOLIDAYS } from '../../lib/seasonal';
 import type { AppConfig, LocalVars, Snapshot, SyncReport } from '../../types/api';
 import { ErrorCard3Part } from '../ui/ErrorCard3Part';
 import { PathField } from '../ui/PathField';
@@ -133,7 +134,7 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
 
       {/* 1. Private Hub & Git Sync */}
       <section className="td-surface td-border overflow-hidden rounded-md border">
-        <div className="td-border flex flex-wrap items-center justify-between gap-2 border-b bg-[#f0f2f5]/70 px-3.5 py-2 dark:bg-[#1c222b]/70">
+        <div className="td-border td-surface-subtle flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2">
           <div>
             <h3 className="text-[11px] font-semibold uppercase tracking-wide">
               {t.settings.hubSection}
@@ -222,9 +223,9 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
         </div>
       </section>
 
-      {/* 2. Appearance & Taskbar */}
+      {/* 2. Appearance, INS Mode & Vietnamese Seasonal UI */}
       <section className="td-surface td-border overflow-hidden rounded-md border">
-        <div className="td-border border-b bg-[#f0f2f5]/70 px-3.5 py-2 dark:bg-[#1c222b]/70">
+        <div className="td-border td-surface-subtle border-b px-3.5 py-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide">
             {t.settings.appearanceSection}
           </h3>
@@ -242,6 +243,7 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
             >
               <option value="dark">{t.settings.themeDark}</option>
               <option value="light">{t.settings.themeLight}</option>
+              <option value="ins">{t.settings.themeIns}</option>
               <option value="system">{t.settings.themeSystem}</option>
             </select>
           </div>
@@ -283,6 +285,42 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
               onChange={(e) => setDraft({ ...draft, pill_offset_x: Number(e.target.value) || 0 })}
               className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono"
             />
+          </div>
+        </div>
+
+        <div className="td-border grid grid-cols-1 gap-3 border-t p-3.5 sm:grid-cols-2">
+          <div className="flex flex-col justify-center gap-2">
+            <label className="flex items-center gap-2 text-[11.5px]">
+              <input
+                type="checkbox"
+                checked={draft.seasonal_ui}
+                onChange={(e) => setDraft({ ...draft, seasonal_ui: e.target.checked })}
+              />
+              <span>{t.settings.seasonalLabel}</span>
+            </label>
+          </div>
+          <div>
+            <label className="td-muted mb-1 block text-[11px] font-semibold">
+              {t.settings.seasonalPreviewLabel}
+            </label>
+            <select
+              value={draft.seasonal_preview ?? ''}
+              disabled={!draft.seasonal_ui}
+              onChange={(e) =>
+                setDraft({
+                  ...draft,
+                  seasonal_preview: e.target.value ? e.target.value : null,
+                })
+              }
+              className="td-surface td-border w-full rounded border px-2 py-1 disabled:opacity-50"
+            >
+              <option value="">{t.settings.seasonalAuto}</option>
+              {ALL_HOLIDAYS.map((h) => (
+                <option key={h} value={h}>
+                  {t.holidays[h]}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 
@@ -334,7 +372,7 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
       {/* 3. Local Variables */}
       {snap.dataDirValid && (
         <section className="td-surface td-border overflow-hidden rounded-md border">
-          <div className="td-border flex items-center justify-between border-b bg-[#f0f2f5]/70 px-3.5 py-2 dark:bg-[#1c222b]/70">
+          <div className="td-border td-surface-subtle flex items-center justify-between border-b px-3.5 py-2">
             <h3 className="text-[11px] font-semibold uppercase tracking-wide">
               {t.settings.localVarsSection}
             </h3>
@@ -346,7 +384,7 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
               {t.settings.saveVarsBtn}
             </button>
           </div>
-          <div className="divide-y divide-[#e1e4ea] p-2 dark:divide-[#262e39]">
+          <div className="divide-y divide-[var(--td-border)] p-2">
             {Object.entries(varsState.vars).map(([k, v]) => (
               <div key={k} className="flex items-center gap-2 px-1.5 py-1">
                 <span className="w-40 shrink-0 truncate font-mono text-[11px] font-semibold">

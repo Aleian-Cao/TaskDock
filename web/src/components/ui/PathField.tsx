@@ -22,9 +22,7 @@ export function PathField({
 }: PathFieldProps) {
   return (
     <div>
-      <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-        {label}
-      </label>
+      <label className="td-muted mb-1 block text-[11px] font-semibold">{label}</label>
       <div className="flex gap-2">
         <input
           type="text"
@@ -33,7 +31,7 @@ export function PathField({
           onChange={(e) => onChange?.(e.target.value)}
           placeholder={placeholder}
           title={value}
-          className="w-full min-w-0 truncate rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
+          className="td-surface td-border w-full min-w-0 truncate rounded border px-2.5 py-1 font-mono text-xs placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
         />
         {onOpen && value.trim() && (
           <button
@@ -41,7 +39,7 @@ export function PathField({
             onClick={onOpen}
             aria-label={openAriaLabel}
             title={openAriaLabel}
-            className="inline-flex shrink-0 items-center justify-center rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="td-surface td-border inline-flex shrink-0 items-center justify-center rounded border px-2.5 py-1 hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--td-focus)] dark:hover:bg-white/5"
           >
             <FolderOpen className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -50,4 +48,3 @@ export function PathField({
     </div>
   );
 }
-

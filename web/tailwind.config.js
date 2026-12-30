@@ -5,11 +5,17 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ['"Segoe UI Variable"', '"Segoe UI"', 'system-ui', 'sans-serif'],
+        sans: [
+          '"Segoe UI Variable Text"',
+          '"Segoe UI"',
+          '-apple-system',
+          'BlinkMacSystemFont',
+          'Roboto',
+          'sans-serif',
+        ],
         mono: ['"Cascadia Code"', 'Consolas', 'ui-monospace', 'monospace'],
       },
     },
   },
   plugins: [],
 };
-

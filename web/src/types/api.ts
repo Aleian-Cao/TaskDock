@@ -141,11 +141,13 @@ export interface DashboardCounts {
   reminder_ready: number;
 }
 
+export type ThemeMode = 'dark' | 'light' | 'ins' | 'system';
+
 export interface AppConfig {
   data_dir: string | null;
   machine_role: string;
   machine_name: string;
-  theme: 'dark' | 'light' | 'system';
+  theme: ThemeMode;
   lang: 'vi' | 'en';
   dock_mode: 'taskbar_left' | 'bottom_right';
   pill_offset_x: number;
@@ -155,6 +157,8 @@ export interface AppConfig {
   sync_debounce_secs: number;
   toast_enabled: boolean;
   pill_visible: boolean;
+  seasonal_ui: boolean;
+  seasonal_preview: string | null;
 }
 
 export interface LocalVars {

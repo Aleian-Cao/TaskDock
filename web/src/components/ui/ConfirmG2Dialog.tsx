@@ -46,23 +46,19 @@ export function ConfirmG2Dialog({
       aria-modal="true"
       aria-labelledby="g2-dialog-title"
     >
-      <div className="w-full max-w-md rounded-lg border border-slate-300 bg-white p-5 shadow-lg dark:border-slate-700 dark:bg-slate-900">
+      <div className="td-surface td-border w-full max-w-md rounded-lg border p-5 shadow-lg">
         <div className="flex items-start gap-3">
           <AlertTriangle
-            className={`mt-0.5 h-5 w-5 shrink-0 ${destructive ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'
-              }`}
+            className={`mt-0.5 h-5 w-5 shrink-0 ${
+              destructive ? 'text-red-600 dark:text-red-400' : 'text-amber-600 dark:text-amber-400'
+            }`}
             aria-hidden="true"
           />
           <div className="min-w-0 flex-1">
-            <h2
-              id="g2-dialog-title"
-              className="text-sm font-semibold text-slate-900 dark:text-slate-100"
-            >
+            <h2 id="g2-dialog-title" className="text-sm font-semibold">
               {title}
             </h2>
-            <p className="mt-1.5 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-              {consequence}
-            </p>
+            <p className="td-muted mt-1.5 text-xs leading-relaxed">{consequence}</p>
             {children && <div className="mt-3">{children}</div>}
           </div>
         </div>
@@ -70,17 +66,18 @@ export function ConfirmG2Dialog({
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            className="td-surface td-border rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-black/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--td-focus)] dark:hover:bg-white/5"
           >
             {cancelLabel}
           </button>
           <button
             type="button"
             onClick={onConfirm}
-            className={`rounded-md px-3 py-1.5 text-xs font-semibold text-white focus:outline-none focus:ring-2 focus:ring-offset-1 ${destructive
-                ? 'bg-red-600 hover:bg-red-700 focus:ring-red-500'
-                : 'bg-sky-600 hover:bg-sky-700 focus:ring-sky-500'
-              }`}
+            className={`rounded-md px-3 py-1.5 text-xs font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-1 ${
+              destructive
+                ? 'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-500'
+                : 'td-cta focus-visible:ring-[var(--td-focus)]'
+            }`}
           >
             {confirmLabel}
           </button>
@@ -89,4 +86,3 @@ export function ConfirmG2Dialog({
     </div>
   );
 }
-

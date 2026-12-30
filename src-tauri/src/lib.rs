@@ -1016,6 +1016,45 @@ fn get_snapshot(state: State<'_, AppState>) -> Result<Snapshot, String> {
 }
 
 #[tauri::command]
+fn set_appearance(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    theme: Option<String>,
+    lang: Option<String>,
+    seasonal_ui: Option<bool>,
+    seasonal_preview: Option<String>,
+) -> Result<AppConfig, String> {
+    let updated = {
+        let mut cfg = state.config.lock().map_err(|_| "Config lock".to_string())?;
+        if let Some(th) = theme {
+            if matches!(th.as_str(), "dark" | "light" | "ins" | "system") {
+                cfg.theme = th;
+            }
+        }
+        if let Some(lg) = lang {
+            if matches!(lg.as_str(), "vi" | "en") {
+                cfg.lang = lg;
+            }
+        }
+        if let Some(su) = seasonal_ui {
+            cfg.seasonal_ui = su;
+        }
+        if let Some(sp) = seasonal_preview {
+            let trimmed = sp.trim();
+            cfg.seasonal_preview = if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            };
+        }
+        save_app_config(&cfg)?;
+        cfg.clone()
+    };
+    emit_refresh(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
 fn save_settings(app: AppHandle, state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
     let old_autostart = state.config.lock().map(|c| c.autostart).unwrap_or(false);
     let old_hotkey = state.config.lock().map(|c| c.hotkey.clone()).unwrap_or_default();
@@ -1638,6 +1677,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             get_snapshot,
+            set_appearance,
             save_settings,
             create_or_update_cluster,
             delete_cluster,

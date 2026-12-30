@@ -175,7 +175,7 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="td-muted text-[12px]">
-          {t.jobs.timezoneNote} · {lang === 'vi' ? 'G1 tự chạy Zero-LLM · G2 chỉ nhắc & chờ duyệt.' : 'G1 Zero-LLM auto · G2 remind & review only.'}
+          {t.jobs.timezoneNote} · {t.jobs.policyHint}
         </p>
         <button
           type="button"
@@ -261,13 +261,13 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
                   onChange={(e) => setWeekday(Number(e.target.value))}
                   className="td-surface td-border w-full rounded border px-2 py-1"
                 >
-                  <option value={1}>Mon / T2</option>
-                  <option value={2}>Tue / T3</option>
-                  <option value={3}>Wed / T4</option>
-                  <option value={4}>Thu / T5</option>
-                  <option value={5}>Fri / T6</option>
-                  <option value={6}>Sat / T7</option>
-                  <option value={7}>Sun / CN</option>
+                  <option value={1}>{t.jobs.dayMon}</option>
+                  <option value={2}>{t.jobs.dayTue}</option>
+                  <option value={3}>{t.jobs.dayWed}</option>
+                  <option value={4}>{t.jobs.dayThu}</option>
+                  <option value={5}>{t.jobs.dayFri}</option>
+                  <option value={6}>{t.jobs.daySat}</option>
+                  <option value={7}>{t.jobs.daySun}</option>
                 </select>
               </div>
             )}
@@ -399,16 +399,16 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
         <div className="td-surface td-border overflow-x-auto rounded-md border">
           <table className="w-full min-w-[680px] border-collapse text-left text-[12px]">
             <thead>
-              <tr className="td-border td-muted border-b bg-[#f0f2f5]/70 text-[10px] font-semibold uppercase tracking-wider dark:bg-[#1c222b]/70">
+              <tr className="td-border td-surface-subtle td-muted border-b text-[10px] font-semibold uppercase tracking-wider">
                 <th className="px-3 py-2">{t.jobs.jobName}</th>
                 <th className="px-3 py-2">{t.jobs.scheduleType}</th>
                 <th className="px-3 py-2">{t.jobs.nextRun}</th>
-                <th className="px-3 py-2">Policy</th>
+                <th className="px-3 py-2">{t.jobs.colPolicy}</th>
                 <th className="px-3 py-2">{t.audit.host}</th>
-                <th className="px-3 py-2 text-right">Action</th>
+                <th className="px-3 py-2 text-right">{t.jobs.colAction}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+            <tbody className="divide-y divide-[var(--td-border)]">
               {sortedJobs.map((j) => {
                 const info = snap.jobNext.find((n) => n.job_id === j.id);
                 const activeRun = snap.runs.find(
@@ -462,7 +462,7 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
                             : 'text-amber-700 dark:text-amber-400'
                         }`}
                       >
-                        {j.risk_tier === 'G1' ? 'G1 AUTO' : 'G2 REMIND'}
+                        {j.risk_tier === 'G1' ? t.jobs.badgeG1 : t.jobs.badgeG2}
                       </span>
                     </td>
                     <td className="td-muted whitespace-nowrap px-3 py-2 align-top font-mono text-[11px]">

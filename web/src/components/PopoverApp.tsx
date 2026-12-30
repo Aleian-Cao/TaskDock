@@ -28,9 +28,12 @@ import {
   snoozeJob,
   undoLast,
 } from '../lib/host';
+import { getSeasonalSpec } from '../lib/seasonal';
+import { applyThemeToDom, type ResolvedTheme } from '../lib/theme';
 import type { Snapshot, UndoEntry } from '../types/api';
 import { ConfirmG2Dialog } from './ui/ConfirmG2Dialog';
 import { ErrorCard3Part } from './ui/ErrorCard3Part';
+import { SeasonalRibbon } from './ui/SeasonalChrome';
 import { UndoToast } from './ui/UndoToast';
 
 function formatSlotKey(slotKey: string | null): string {
@@ -40,9 +43,10 @@ function formatSlotKey(slotKey: string | null): string {
   return `${m[3]}/${m[2]} ${m[4]} ${m[5]}`;
 }
 
-// UX: High-density quick drawer. Hairline separators (no nested cards) keep Missed + Reminders + Urgent visible without clipping.
+// UX: High-density quick drawer. Harmonizes with Light / Dark / INS Mode + Seasonal hairline ribbon.
 export function PopoverApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
   const [error, setError] = useState<string | null>(null);
   const [quickTitle, setQuickTitle] = useState('');
   const [undo, setUndo] = useState<UndoEntry | null>(null);
@@ -61,11 +65,7 @@ export function PopoverApp() {
       .then((s) => {
         setSnap(s);
         setError(null);
-        const isDark =
-          s.config.theme === 'dark' ||
-          (s.config.theme === 'system' &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', isDark);
+        setResolvedTheme(applyThemeToDom(s.config.theme));
       })
       .catch((e: unknown) => setError(String(e)));
   };
@@ -73,7 +73,16 @@ export function PopoverApp() {
   useEffect(() => {
     refresh();
     const un = onChanged(refresh);
-    return () => un();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      un();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, []);
 
   useEffect(() => {
@@ -100,6 +109,16 @@ export function PopoverApp() {
 
   const lang = snap?.config.lang ?? 'vi';
   const t = getDict(lang);
+  const isIns = resolvedTheme === 'ins';
+  const seasonal = snap
+    ? getSeasonalSpec({
+        enabled: snap.config.seasonal_ui,
+        todayVn: snap.todayVn,
+        previewHoliday: snap.config.seasonal_preview,
+        theme: resolvedTheme,
+        lang,
+      })
+    : null;
 
   const missed = snap?.missedRuns ?? [];
   const reminders = (snap?.runs ?? []).filter((r) => r.status === 'reminder_ready');
@@ -166,24 +185,43 @@ export function PopoverApp() {
   const selectedCount = Object.values(selectedMissed).filter(Boolean).length;
 
   return (
-    <div className="td-surface flex h-full w-full flex-col overflow-hidden rounded-lg border text-[#14181f] shadow-lg dark:text-[#e6e9ef]">
-      {/* Compact single-line header + inline status counts */}
-      <div className="td-border flex items-center justify-between gap-2 border-b px-3 py-2">
+    <div className="td-surface td-border flex h-full w-full flex-col overflow-hidden rounded-lg border shadow-lg">
+      {/* Compact header matching chrome theme (navy in INS Mode) + seasonal ribbon */}
+      <div
+        className="td-chrome relative flex items-center justify-between gap-2 border-b px-3 py-2"
+        style={seasonal ? { backgroundImage: seasonal.headerWash } : undefined}
+      >
         <div className="min-w-0">
           <div className="flex items-baseline gap-2">
             <h1 className="truncate text-[13px] font-semibold">{t.popover.title}</h1>
           </div>
           {snap && (
-            <div className="td-muted mt-0.5 space-y-0.5 font-mono text-[10px] tabular-nums">
+            <div className="td-chrome-muted mt-0.5 space-y-0.5 font-mono text-[10px] tabular-nums">
               <div>
                 {snap.nowVn} · {snap.nowLocal}
               </div>
               <div className="flex flex-wrap items-center gap-x-1.5">
-                <span className={snap.counts.missed_jobs > 0 ? 'font-semibold text-amber-600 dark:text-amber-400' : ''}>
+                <span
+                  className={
+                    snap.counts.missed_jobs > 0
+                      ? isIns
+                        ? 'font-semibold text-amber-300'
+                        : 'font-semibold text-amber-600 dark:text-amber-400'
+                      : ''
+                  }
+                >
                   {snap.counts.missed_jobs} {t.counts.missed.toLowerCase()}
                 </span>
                 <span>·</span>
-                <span className={snap.counts.overdue > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''}>
+                <span
+                  className={
+                    snap.counts.overdue > 0
+                      ? isIns
+                        ? 'font-semibold text-rose-300'
+                        : 'font-semibold text-red-600 dark:text-red-400'
+                      : ''
+                  }
+                >
                   {snap.counts.overdue} {t.counts.overdue.toLowerCase()}
                 </span>
                 <span>·</span>
@@ -204,7 +242,7 @@ export function PopoverApp() {
             onClick={() => void showMain()}
             aria-label={t.popover.expandMain}
             title={t.popover.expandMain}
-            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+            className="td-chrome-muted rounded p-1 hover:bg-[var(--td-chrome-hover)] hover:text-[color:var(--td-chrome-text)]"
           >
             <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
@@ -213,11 +251,12 @@ export function PopoverApp() {
             onClick={() => void hidePopover()}
             aria-label={t.popover.hidePopover}
             title={t.popover.hidePopover}
-            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+            className="td-chrome-muted rounded p-1 hover:bg-[var(--td-chrome-hover)] hover:text-[color:var(--td-chrome-text)]"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
+        <SeasonalRibbon spec={seasonal} />
       </div>
 
       {/* Dense hairline body */}
@@ -241,7 +280,7 @@ export function PopoverApp() {
           </div>
         )}
 
-        {/* Missed runs (left amber bar, no heavy filled box) */}
+        {/* Missed runs */}
         {snap && missed.length > 0 && (
           <section aria-labelledby="sec-missed" className="td-border border-b">
             <div className="flex items-center justify-between px-3 pb-1 pt-2">
@@ -262,7 +301,7 @@ export function PopoverApp() {
                 </button>
               )}
             </div>
-            <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+            <div className="divide-y divide-[var(--td-border)]">
               {missed.map((r) => (
                 <div key={r.id} className="border-l-2 border-l-amber-500 px-3 py-2">
                   <div className="flex items-center justify-between gap-2">
@@ -296,7 +335,7 @@ export function PopoverApp() {
           </section>
         )}
 
-        {/* Pending reminders (left blue hairline bar) */}
+        {/* Pending reminders */}
         {snap && reminders.length > 0 && (
           <section aria-labelledby="sec-rem" className="td-border border-b">
             <div className="flex items-center justify-between px-3 pb-1 pt-2">
@@ -308,7 +347,7 @@ export function PopoverApp() {
                 {t.popover.reminderSection} ({reminders.length})
               </h2>
             </div>
-            <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+            <div className="divide-y divide-[var(--td-border)]">
               {reminders.map((r) => {
                 const job = snap.jobs.find((j) => j.id === r.job_id);
                 return (
@@ -388,7 +427,7 @@ export function PopoverApp() {
             <div className="td-muted px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider">
               {t.popover.urgentSection} ({urgentTodos.length})
             </div>
-            <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+            <div className="divide-y divide-[var(--td-border)]">
               {urgentTodos.map((item) => {
                 const isOverdue = (item.due_date ?? '') < snap.todayVn;
                 const cluster = snap.clusters.find((c) => c.id === item.cluster_id);
@@ -475,7 +514,7 @@ export function PopoverApp() {
           onBlur={() => setInputFocused(false)}
           placeholder={t.popover.quickAddPlaceholder}
           aria-label={t.popover.quickAddPlaceholder}
-          className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 text-xs placeholder:text-[#8b94a3] focus:border-[#5b6472] focus:outline-none dark:focus:border-[#8b94a3]"
+          className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 text-xs placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
         />
         <button
           type="submit"
@@ -491,6 +530,7 @@ export function PopoverApp() {
         <UndoToast
           label={lang === 'vi' ? undo.label_vi : undo.label_en}
           undoText={t.common.undo}
+          closeLabel={t.common.close}
           onUndo={() =>
             void undoLast(undo.id).then(() => {
               setUndo(null);

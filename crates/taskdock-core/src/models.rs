@@ -382,7 +382,7 @@ pub struct AppConfig {
     pub machine_role: String,
     #[serde(default = "default_host")]
     pub machine_name: String,
-    #[serde(default = "default_theme")]
+    #[serde(default = "default_theme", deserialize_with = "deserialize_tolerant_theme")]
     pub theme: String,
     #[serde(default = "default_lang")]
     pub lang: String,
@@ -402,6 +402,30 @@ pub struct AppConfig {
     pub toast_enabled: bool,
     #[serde(default = "default_true")]
     pub pill_visible: bool,
+    #[serde(default = "default_true", deserialize_with = "deserialize_tolerant_true")]
+    pub seasonal_ui: bool,
+    #[serde(default)]
+    pub seasonal_preview: Option<String>,
+}
+
+fn deserialize_tolerant_true<'de, D>(deserializer: D) -> Result<bool, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    Ok(val.as_bool().unwrap_or(true))
+}
+
+fn deserialize_tolerant_theme<'de, D>(deserializer: D) -> Result<String, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let val = serde_json::Value::deserialize(deserializer)?;
+    let raw = val.as_str().unwrap_or("dark").trim().to_ascii_lowercase();
+    match raw.as_str() {
+        "dark" | "light" | "ins" | "system" => Ok(raw),
+        _ => Ok("dark".to_string()),
+    }
 }
 
 fn default_theme() -> String {
@@ -438,6 +462,8 @@ impl Default for AppConfig {
             sync_debounce_secs: default_debounce(),
             toast_enabled: true,
             pill_visible: true,
+            seasonal_ui: true,
+            seasonal_preview: None,
         }
     }
 }
@@ -480,6 +506,27 @@ pub fn slugify(input: &str) -> String {
         "item".to_string()
     } else {
         trimmed.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_config_tolerant_theme_and_seasonal_ui() {
+        let raw = r#"{"theme":"ins","lang":"en","seasonal_ui":"not-a-bool","seasonal_preview":"tet"}"#;
+        let cfg: AppConfig = serde_json::from_str(raw).expect("tolerant parse");
+        assert_eq!(cfg.theme, "ins");
+        assert_eq!(cfg.lang, "en");
+        assert!(cfg.seasonal_ui, "invalid seasonal_ui must safely default to true");
+        assert_eq!(cfg.seasonal_preview.as_deref(), Some("tet"));
+
+        let bad_theme = r#"{"theme":"rainbow-invalid","seasonal_ui":false}"#;
+        let cfg2: AppConfig = serde_json::from_str(bad_theme).expect("invalid theme fallback");
+        assert_eq!(cfg2.theme, "dark");
+        assert!(!cfg2.seasonal_ui);
+        assert_eq!(cfg2.seasonal_preview, None);
     }
 }
 

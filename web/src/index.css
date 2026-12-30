@@ -2,32 +2,99 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+/* Light Mode — clean neutral engineering baseline */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+  --td-font-sans: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  --td-font-mono: "Cascadia Code", Consolas, ui-monospace, monospace;
+
   --td-bg: #f6f7f9;
   --td-surface: #ffffff;
   --td-surface-subtle: #f0f2f5;
   --td-border: #e1e4ea;
   --td-border-strong: #c8cdd6;
   --td-text: #14181f;
-  --td-muted: #5b6472;
+  --td-muted: #525d6d;
+
+  --td-chrome: #ffffff;
+  --td-chrome-text: #14181f;
+  --td-chrome-muted: #525d6d;
+  --td-chrome-border: #e1e4ea;
+  --td-chrome-hover: rgba(20, 24, 31, 0.06);
+  --td-chrome-active-indicator: #14181f;
+  --td-chrome-focus: #2563eb;
+
   --td-cta-bg: #14181f;
   --td-cta-fg: #ffffff;
   --td-cta-hover: #2a313d;
-  --td-accent: #2563eb;
+  --td-focus: #2563eb;
+
+  --td-pill-bg: #f4f5f7;
+  --td-pill-border: #d6dae1;
+  --td-pill-text: #14181f;
+  --td-pill-muted: #525d6d;
 }
 
-.dark {
+/* Dark Mode — neutral deep slate/charcoal for Windows 11 dark taskbar */
+.dark,
+[data-theme='dark'] {
+  color-scheme: dark;
   --td-bg: #0f1216;
   --td-surface: #161b22;
   --td-surface-subtle: #1c222b;
   --td-border: #262e39;
   --td-border-strong: #374151;
   --td-text: #e6e9ef;
-  --td-muted: #8b94a3;
+  --td-muted: #939dac;
+
+  --td-chrome: #161b22;
+  --td-chrome-text: #e6e9ef;
+  --td-chrome-muted: #939dac;
+  --td-chrome-border: #262e39;
+  --td-chrome-hover: rgba(255, 255, 255, 0.07);
+  --td-chrome-active-indicator: #e6e9ef;
+  --td-chrome-focus: #60a5fa;
+
   --td-cta-bg: #e6e9ef;
   --td-cta-fg: #0f1216;
   --td-cta-hover: #cfd5df;
-  --td-accent: #60a5fa;
+  --td-focus: #60a5fa;
+
+  --td-pill-bg: #1c1f24;
+  --td-pill-border: #30363f;
+  --td-pill-text: #e6e9ef;
+  --td-pill-muted: #939dac;
+}
+
+/* INS Mode — Corporate Engineering Theme (INS_MODE.md §3: Navy chrome, light workspace, blue-600 CTA) */
+[data-theme='ins'] {
+  color-scheme: light;
+  --td-bg: #f3f6fa;
+  --td-surface: #ffffff;
+  --td-surface-subtle: #f8fafc;
+  --td-border: #d6dfeb;
+  --td-border-strong: #7d8ea3;
+  --td-text: #17243a;
+  --td-muted: #52627a;
+
+  --td-chrome: #062c80;
+  --td-chrome-text: #ffffff;
+  --td-chrome-muted: #c6d6f5;
+  --td-chrome-border: #4261a5;
+  --td-chrome-hover: #173d8e;
+  --td-chrome-active-indicator: #ffffff;
+  --td-chrome-focus: #ffffff;
+
+  --td-cta-bg: #2563eb;
+  --td-cta-fg: #ffffff;
+  --td-cta-hover: #1d4ed8;
+  --td-focus: #2563eb;
+
+  --td-pill-bg: #062c80;
+  --td-pill-border: #4261a5;
+  --td-pill-text: #ffffff;
+  --td-pill-muted: #c6d6f5;
 }
 
 html,
@@ -37,7 +104,7 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
-  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-family: var(--td-font-sans);
   font-size: 13px;
   line-height: 1.4;
   background: var(--td-bg);
@@ -56,9 +123,43 @@ html.transparent-mode #root {
   box-sizing: border-box;
 }
 
+.td-bg {
+  background-color: var(--td-bg);
+  color: var(--td-text);
+}
+
 .td-surface {
   background-color: var(--td-surface);
   border-color: var(--td-border);
+  color: var(--td-text);
+}
+
+.td-surface-subtle {
+  background-color: var(--td-surface-subtle);
+}
+
+.td-chrome {
+  background-color: var(--td-chrome);
+  color: var(--td-chrome-text);
+  border-color: var(--td-chrome-border);
+}
+
+.td-chrome-muted {
+  color: var(--td-chrome-muted);
+}
+
+.td-chrome-btn {
+  border-color: var(--td-chrome-border);
+  color: var(--td-chrome-text);
+}
+
+.td-chrome-btn:hover {
+  background-color: var(--td-chrome-hover);
+}
+
+.td-chrome-btn:focus-visible {
+  outline: 2px solid var(--td-chrome-focus);
+  outline-offset: 1px;
 }
 
 .td-border {
@@ -78,6 +179,16 @@ html.transparent-mode #root {
   background-color: var(--td-cta-hover);
 }
 
+.td-pill-shell {
+  background-color: var(--td-pill-bg);
+  border-color: var(--td-pill-border);
+  color: var(--td-pill-text);
+}
+
+.td-pill-muted {
+  color: var(--td-pill-muted);
+}
+
 .td-no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -95,4 +206,14 @@ html.transparent-mode #root {
 }
 ::-webkit-scrollbar-track {
   background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

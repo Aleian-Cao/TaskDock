@@ -49,17 +49,17 @@ export function AuditTab({ snap, t }: AuditTabProps) {
         <div className="td-surface td-border overflow-x-auto rounded-md border">
           <table className="w-full min-w-[640px] border-collapse text-left text-[12px]">
             <thead>
-              <tr className="td-border td-muted border-b bg-[#f0f2f5]/70 text-[10px] font-semibold uppercase tracking-wider dark:bg-[#1c222b]/70">
-                <th className="px-3 py-2">Time</th>
-                <th className="px-3 py-2">Status</th>
+              <tr className="td-border td-surface-subtle td-muted border-b text-[10px] font-semibold uppercase tracking-wider">
+                <th className="px-3 py-2">{t.audit.colTime}</th>
+                <th className="px-3 py-2">{t.audit.colStatus}</th>
                 <th className="px-3 py-2">{t.jobs.jobName}</th>
-                <th className="px-3 py-2">Summary</th>
+                <th className="px-3 py-2">{t.audit.colSummary}</th>
                 <th className="px-3 py-2 text-right">{t.audit.duration}</th>
                 <th className="px-3 py-2">{t.audit.host}</th>
-                <th className="px-3 py-2 text-right">Log</th>
+                <th className="px-3 py-2 text-right">{t.audit.colLog}</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+            <tbody className="divide-y divide-[var(--td-border)]">
               {snap.runs.map((r: RunRecord) => {
                 const meta = statusMeta(r.status);
                 const open = !!expanded[r.id];
@@ -108,7 +108,7 @@ export function AuditTab({ snap, t }: AuditTabProps) {
                       </td>
                     </tr>
                     {open && hasLog && (
-                      <tr className="bg-[#f6f7f9]/60 dark:bg-[#0f1216]/60">
+                      <tr className="td-bg">
                         <td colSpan={7} className="px-3 py-2">
                           <LogViewer text={r.log_excerpt} />
                         </td>

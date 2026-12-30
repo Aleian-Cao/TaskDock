@@ -9,11 +9,15 @@ import {
   showMain,
   togglePopover,
 } from '../lib/host';
+import { getSeasonalSpec } from '../lib/seasonal';
+import { applyThemeToDom, type ResolvedTheme } from '../lib/theme';
 import type { Snapshot } from '../types/api';
+import { SeasonalRibbon } from './ui/SeasonalChrome';
 
-// UX: Minimal Windows-native taskbar strip. 3-second test: dot + clear status text + tiny sync indicator.
+// UX: Minimal Windows-native taskbar strip supporting Light / Dark / INS Mode + subtle seasonal hairline.
 export function PillApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
   const [dock, setDock] = useState<'taskbar_left' | 'bottom_right'>('taskbar_left');
 
   useEffect(() => {
@@ -26,11 +30,7 @@ export function PillApp() {
       .then((s) => {
         setSnap(s);
         setDock(s.config.dock_mode);
-        const isDark =
-          s.config.theme === 'dark' ||
-          (s.config.theme === 'system' &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', isDark);
+        setResolvedTheme(applyThemeToDom(s.config.theme));
       })
       .catch(() => {});
   };
@@ -49,6 +49,17 @@ export function PillApp() {
 
   const lang = snap?.config.lang ?? 'vi';
   const t = getDict(lang);
+  const isIns = resolvedTheme === 'ins';
+  const seasonal = snap
+    ? getSeasonalSpec({
+        enabled: snap.config.seasonal_ui,
+        todayVn: snap.todayVn,
+        previewHoliday: snap.config.seasonal_preview,
+        theme: resolvedTheme,
+        lang,
+      })
+    : null;
+
   const counts = snap?.counts;
   const isRunning = (counts?.running_jobs ?? 0) > 0 || (snap?.activeRunIds.length ?? 0) > 0;
   const missed = counts?.missed_jobs ?? 0;
@@ -64,7 +75,6 @@ export function PillApp() {
       item.due_date <= (snap?.todayVn ?? '9999-12-31')
   );
 
-  // Build concise human-readable summary instead of cryptic rainbow badges.
   const segments: string[] = [];
   if (missed > 0) segments.push(`${missed} ${t.counts.missed.toLowerCase()}`);
   if (overdue > 0) segments.push(`${overdue} ${t.counts.overdue.toLowerCase()}`);
@@ -82,14 +92,24 @@ export function PillApp() {
         : t.pill.allClear;
 
   const dotClass = isRunning
-    ? 'bg-sky-500'
+    ? isIns
+      ? 'bg-sky-300'
+      : 'bg-sky-500'
     : missed > 0
-      ? 'bg-amber-500'
+      ? isIns
+        ? 'bg-amber-300'
+        : 'bg-amber-500'
       : overdue > 0
-        ? 'bg-red-500'
+        ? isIns
+          ? 'bg-rose-400'
+          : 'bg-red-500'
         : today > 0 || reminders > 0
-          ? 'bg-blue-500'
-          : 'bg-emerald-500';
+          ? isIns
+            ? 'bg-sky-300'
+            : 'bg-blue-500'
+          : isIns
+            ? 'bg-emerald-300'
+            : 'bg-emerald-500';
 
   const syncStatus = snap?.lastSync?.status;
   const syncDotClass =
@@ -97,10 +117,16 @@ export function PillApp() {
     syncStatus === 'BLOCKED_CONFLICT' ||
     syncStatus === 'BLOCKED_HOOK' ||
     syncStatus === 'GIT_ERROR'
-      ? 'bg-red-500'
+      ? isIns
+        ? 'bg-rose-400'
+        : 'bg-red-500'
       : syncStatus === 'SYNCED' || syncStatus === 'NO_CHANGES'
-        ? 'bg-emerald-500'
-        : 'bg-slate-400';
+        ? isIns
+          ? 'bg-emerald-300'
+          : 'bg-emerald-500'
+        : isIns
+          ? 'bg-blue-200'
+          : 'bg-slate-400';
 
   const handleToggleDock = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -116,16 +142,26 @@ export function PillApp() {
 
   return (
     <div className="flex h-full w-full items-center p-[2px]">
-      <div className="flex h-full w-full items-center gap-1 rounded-md border border-[#d6dae1] bg-[#f4f5f7] pl-2 pr-1 text-[#14181f] dark:border-[#30363f] dark:bg-[#1c1f24] dark:text-[#e6e9ef]">
+      <div
+        className="td-pill-shell relative flex h-full w-full items-center gap-1 overflow-hidden rounded-md border pl-2 pr-1"
+        style={seasonal ? { backgroundImage: seasonal.headerWash } : undefined}
+      >
         <button
           type="button"
           onClick={() => void togglePopover()}
           aria-label={t.pill.openPopover}
-          title={`${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'})`}
-          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded px-1 text-left transition-colors hover:bg-black/5 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:hover:bg-white/5"
+          title={
+            seasonal
+              ? `${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'}) · ${seasonal.shortLabel}`
+              : `${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'})`
+          }
+          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded px-1 text-left transition-colors hover:bg-[var(--td-chrome-hover)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--td-chrome-focus)]"
         >
           {isRunning ? (
-            <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-500" aria-hidden="true" />
+            <Loader2
+              className={`h-3.5 w-3.5 shrink-0 animate-spin ${isIns ? 'text-sky-300' : 'text-sky-500'}`}
+              aria-hidden="true"
+            />
           ) : (
             <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
           )}
@@ -135,7 +171,7 @@ export function PillApp() {
           </span>
 
           <span
-            className="shrink-0 font-mono text-[10px] tabular-nums text-[#5b6472] dark:text-[#8b94a3]"
+            className="td-pill-muted shrink-0 font-mono text-[10px] tabular-nums"
             title={`${snap?.nowVn ?? ''} · ${snap?.nowLocal ?? ''}`}
           >
             {snap?.nowVn.split(' ')[1] ?? ''}
@@ -154,7 +190,7 @@ export function PillApp() {
           onClick={handleToggleDock}
           aria-label={dock === 'taskbar_left' ? t.pill.floatRight : t.pill.pinLeft}
           title={dock === 'taskbar_left' ? t.pill.floatRight : t.pill.pinLeft}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#5b6472] hover:bg-black/10 hover:text-[#14181f] focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:text-[#8b94a3] dark:hover:bg-white/10 dark:hover:text-[#e6e9ef]"
+          className="td-pill-muted inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--td-chrome-hover)] hover:text-[color:var(--td-pill-text)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--td-chrome-focus)]"
         >
           {dock === 'taskbar_left' ? (
             <PinOff className="h-3 w-3" aria-hidden="true" />
@@ -168,10 +204,12 @@ export function PillApp() {
           onClick={handleOpenMain}
           aria-label={t.pill.openMain}
           title={t.pill.openMain}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#5b6472] hover:bg-black/10 hover:text-[#14181f] focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:text-[#8b94a3] dark:hover:bg-white/10 dark:hover:text-[#e6e9ef]"
+          className="td-pill-muted inline-flex h-6 w-6 shrink-0 items-center justify-center rounded hover:bg-[var(--td-chrome-hover)] hover:text-[color:var(--td-pill-text)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--td-chrome-focus)]"
         >
           <Maximize2 className="h-3 w-3" aria-hidden="true" />
         </button>
+
+        <SeasonalRibbon spec={seasonal} />
       </div>
     </div>
   );

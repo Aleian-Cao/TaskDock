@@ -129,8 +129,8 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                 onClick={() => setFilter(k)}
                 className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] transition-colors ${
                   active
-                    ? 'bg-black/10 font-semibold text-[#14181f] dark:bg-white/10 dark:text-[#e6e9ef]'
-                    : 'td-muted hover:bg-black/5 hover:text-[#14181f] dark:hover:bg-white/5 dark:hover:text-[#e6e9ef]'
+                    ? 'bg-black/10 font-semibold text-[color:var(--td-text)] dark:bg-white/10'
+                    : 'td-muted hover:bg-black/5 hover:text-[color:var(--td-text)] dark:hover:bg-white/5'
                 }`}
               >
                 <span>{lbl}</span>
@@ -156,9 +156,9 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={snap.config.lang === 'vi' ? 'Lọc nhanh…' : 'Filter…'}
-              aria-label="Filter tasks"
-              className="td-surface td-border w-36 rounded border py-1 pl-6 pr-2 text-[12px] placeholder:text-[#8b94a3] focus:border-[#5b6472] focus:outline-none sm:w-44"
+              placeholder={t.todos.searchPlaceholder}
+              aria-label={t.todos.searchPlaceholder}
+              className="td-surface td-border w-36 rounded border py-1 pl-6 pr-2 text-[12px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none sm:w-44"
             />
           </div>
           <button
@@ -203,8 +203,8 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
               type="color"
               value={clusterColor}
               onChange={(e) => setClusterColor(e.target.value)}
-              aria-label="Cluster color"
-              className="h-7 w-7 cursor-pointer rounded border border-[#374151] bg-transparent"
+              aria-label={t.todos.clusterColorLabel}
+              className="td-border h-7 w-7 cursor-pointer rounded border bg-transparent"
             />
             <button
               type="submit"
@@ -311,7 +311,7 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                 className={cIdx > 0 ? 'td-border border-t' : ''}
               >
                 {/* Cluster divider bar */}
-                <div className="td-border flex items-center justify-between gap-2 border-b bg-[#f0f2f5]/70 px-3 py-1.5 dark:bg-[#1c222b]/70">
+                <div className="td-border td-surface-subtle flex items-center justify-between gap-2 border-b px-3 py-1.5">
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       className="h-2 w-2 shrink-0 rounded-full"
@@ -352,7 +352,7 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                 </div>
 
                 {/* Dense 34px hairline rows */}
-                <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+                <div className="divide-y divide-[var(--td-border)]">
                   {items.map((item) => {
                     const isOverdue =
                       item.status === 'open' && !!item.due_date && item.due_date < snap.todayVn;
@@ -417,8 +417,8 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                               </span>
                             )}
                             {item.source_job_id && (
-                              <span className="td-muted hidden font-mono text-[10px] md:inline">
-                                AUTO
+                              <span className="td-muted hidden font-mono text-[10px] uppercase md:inline">
+                                {t.todos.sourceAuto}
                               </span>
                             )}
                             {item.due_date && (

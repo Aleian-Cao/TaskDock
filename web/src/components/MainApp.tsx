@@ -1,21 +1,33 @@
 import { Database, RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { getDict } from '../i18n';
+import { getDict, type Lang } from '../i18n';
 import { formatShortTimestamp } from '../lib/format';
-import { getSnapshot, onChanged, onRunLog, syncNow, undoLast } from '../lib/host';
-import type { Snapshot, UndoEntry } from '../types/api';
+import {
+  getSnapshot,
+  onChanged,
+  onRunLog,
+  setAppearance,
+  syncNow,
+  undoLast,
+} from '../lib/host';
+import { getSeasonalSpec } from '../lib/seasonal';
+import { applyThemeToDom, type ResolvedTheme } from '../lib/theme';
+import type { Snapshot, ThemeMode, UndoEntry } from '../types/api';
 import { AuditTab } from './tabs/AuditTab';
 import { JobsTab } from './tabs/JobsTab';
 import { SettingsTab } from './tabs/SettingsTab';
 import { TodosTab } from './tabs/TodosTab';
+import { AppearanceMenu } from './ui/AppearanceMenu';
 import { ErrorCard3Part } from './ui/ErrorCard3Part';
+import { SeasonalFooterPill, SeasonalRibbon } from './ui/SeasonalChrome';
 import { UndoToast } from './ui/UndoToast';
 
 type TabKey = 'todos' | 'jobs' | 'audit' | 'settings';
 
-// UX: Single-axis hairline shell (underline tabs, zero filled blue pill clutter) + real SQLite/Git status footer.
+// UX: Single-axis hairline shell supporting Light / Dark / INS Mode + offline Vietnamese Seasonal UI (zero polling timers).
 export function MainApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>('todos');
   const [undo, setUndo] = useState<UndoEntry | null>(null);
@@ -27,11 +39,7 @@ export function MainApp() {
       .then((s) => {
         setSnap(s);
         setError(null);
-        const isDark =
-          s.config.theme === 'dark' ||
-          (s.config.theme === 'system' &&
-            window.matchMedia('(prefers-color-scheme: dark)').matches);
-        document.documentElement.classList.toggle('dark', isDark);
+        setResolvedTheme(applyThemeToDom(s.config.theme));
       })
       .catch((e: unknown) => setError(String(e)));
   };
@@ -46,11 +54,27 @@ export function MainApp() {
         return { ...prev, [ev.runId]: [...cur.slice(-199), line] };
       });
     });
+    // Zero-timer day rollover on focus/visibility return (UI_SEASONAL_EFFECTS.md §4.2).
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') refresh();
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', onVisible);
     return () => {
       u1();
       u2();
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
+
+  useEffect(() => {
+    if (snap?.config.theme !== 'system') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onMedia = () => setResolvedTheme(applyThemeToDom('system'));
+    mq.addEventListener('change', onMedia);
+    return () => mq.removeEventListener('change', onMedia);
+  }, [snap?.config.theme]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -72,8 +96,40 @@ export function MainApp() {
     return () => window.removeEventListener('keydown', onKey);
   }, [undo]);
 
-  const lang = snap?.config.lang ?? 'vi';
+  const lang: Lang = snap?.config.lang ?? 'vi';
   const t = getDict(lang);
+  const seasonal = snap
+    ? getSeasonalSpec({
+        enabled: snap.config.seasonal_ui,
+        todayVn: snap.todayVn,
+        previewHoliday: snap.config.seasonal_preview,
+        theme: resolvedTheme,
+        lang,
+      })
+    : null;
+
+  const handleAppearancePatch = (patch: {
+    theme?: ThemeMode;
+    lang?: Lang;
+    seasonalUi?: boolean;
+  }) => {
+    // Live optimistic apply without losing active tab, scroll or form state (INS-02 / INS-07).
+    if (patch.theme) setResolvedTheme(applyThemeToDom(patch.theme));
+    setSnap((prev) =>
+      prev
+        ? {
+            ...prev,
+            config: {
+              ...prev.config,
+              ...(patch.theme ? { theme: patch.theme } : {}),
+              ...(patch.lang ? { lang: patch.lang } : {}),
+              ...(patch.seasonalUi !== undefined ? { seasonal_ui: patch.seasonalUi } : {}),
+            },
+          }
+        : prev
+    );
+    void setAppearance(patch).catch(() => refresh());
+  };
 
   const handleQuickSync = async () => {
     if (!snap?.dataDirValid) {
@@ -96,13 +152,22 @@ export function MainApp() {
     { key: 'settings', label: t.tabs.settings },
   ];
 
+  const isIns = resolvedTheme === 'ins';
+
   return (
-    <div className="flex h-full w-full flex-col bg-[#f6f7f9] text-[#14181f] dark:bg-[#0f1216] dark:text-[#e6e9ef]">
-      {/* Compact 42px hairline header with underline tabs (responsive down to 375px) */}
-      <header className="td-surface td-border flex h-[42px] shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4">
+    <div className="td-bg flex h-full w-full flex-col">
+      {/* Compact 42px hairline header (navy chrome in INS Mode, seasonal 2px/3px bottom ribbon) */}
+      <header
+        className="td-chrome relative flex h-[42px] shrink-0 items-center justify-between gap-2 border-b px-3 sm:px-4"
+        style={seasonal ? { backgroundImage: seasonal.headerWash } : undefined}
+      >
         <div className="flex h-full min-w-0 items-center gap-3 sm:gap-5">
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-sm bg-[#14181f] dark:bg-[#e6e9ef]" aria-hidden="true" />
+            <span
+              className="h-2.5 w-2.5 rounded-sm"
+              style={{ backgroundColor: 'var(--td-chrome-text)' }}
+              aria-hidden="true"
+            />
             <span className="text-[13px] font-bold tracking-tight">{t.appName}</span>
           </div>
 
@@ -119,10 +184,18 @@ export function MainApp() {
                   role="tab"
                   aria-selected={active}
                   onClick={() => setTab(item.key)}
+                  style={
+                    active
+                      ? {
+                          borderBottomColor: 'var(--td-chrome-active-indicator)',
+                          color: 'var(--td-chrome-text)',
+                        }
+                      : undefined
+                  }
                   className={`inline-flex h-full shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-1.5 text-[12px] transition-colors focus:outline-none sm:px-2 ${
                     active
-                      ? 'border-[#14181f] font-semibold text-[#14181f] dark:border-[#e6e9ef] dark:text-[#e6e9ef]'
-                      : 'td-muted border-transparent font-medium hover:text-[#14181f] dark:hover:text-[#e6e9ef]'
+                      ? 'font-semibold'
+                      : 'td-chrome-muted border-transparent font-medium hover:text-[color:var(--td-chrome-text)]'
                   }`}
                 >
                   <span>{item.label}</span>
@@ -130,8 +203,10 @@ export function MainApp() {
                     <span
                       className={`font-mono text-[10px] tabular-nums ${
                         item.key === 'audit'
-                          ? 'font-semibold text-amber-600 dark:text-amber-400'
-                          : 'td-muted'
+                          ? isIns
+                            ? 'font-semibold text-amber-300'
+                            : 'font-semibold text-amber-600 dark:text-amber-400'
+                          : 'td-chrome-muted'
                       }`}
                     >
                       {item.badge}
@@ -143,18 +218,29 @@ export function MainApp() {
           </nav>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2">
           {snap && (
-            <span className="td-muted hidden font-mono text-[11px] tabular-nums md:inline">
+            <span className="td-chrome-muted hidden font-mono text-[11px] tabular-nums md:inline">
               {snap.nowVn} · {snap.nowLocal}
             </span>
+          )}
+          {snap && (
+            <AppearanceMenu
+              theme={snap.config.theme}
+              lang={lang}
+              seasonalUi={snap.config.seasonal_ui}
+              t={t}
+              onChangeTheme={(next) => handleAppearancePatch({ theme: next })}
+              onChangeLang={(next) => handleAppearancePatch({ lang: next })}
+              onToggleSeasonal={(next) => handleAppearancePatch({ seasonalUi: next })}
+            />
           )}
           <button
             type="button"
             onClick={() => void handleQuickSync()}
             title={t.settings.syncNowBtn}
             aria-label={t.settings.syncNowBtn}
-            className="td-border inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:hover:bg-white/5"
+            className="td-chrome-btn inline-flex h-[26px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded border px-2 text-[11px] font-medium focus:outline-none"
           >
             <RefreshCw
               className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`}
@@ -163,6 +249,8 @@ export function MainApp() {
             <span className="hidden sm:inline">{t.settings.syncNowBtn}</span>
           </button>
         </div>
+
+        <SeasonalRibbon spec={seasonal} />
       </header>
 
       {/* Main content canvas */}
@@ -197,15 +285,19 @@ export function MainApp() {
         {snap && tab === 'settings' && <SettingsTab snap={snap} t={t} onRefresh={refresh} />}
       </main>
 
-      {/* Real SQLite + Private Hub live status strip (not decorative KPIs) */}
+      {/* Real SQLite + Private Hub live status strip + Seasonal greeting pill */}
       {snap && (
-        <footer className="td-surface td-border td-muted flex h-[26px] shrink-0 items-center justify-between gap-3 border-t px-3 font-mono text-[10px] tabular-nums sm:px-4">
-          <div className="flex min-w-0 items-center gap-2 truncate">
+        <footer
+          className="td-chrome flex h-[28px] shrink-0 items-center justify-between gap-2 border-t px-3 font-mono text-[10px] tabular-nums sm:px-4"
+          style={seasonal ? { backgroundImage: `linear-gradient(90deg, ${seasonal.footerWash}, ${seasonal.footerWash})` } : undefined}
+        >
+          <div className="td-chrome-muted flex min-w-0 items-center gap-2 truncate">
             <Database className="h-3 w-3 shrink-0" aria-hidden="true" />
             <span className="truncate">
-              SQLite WAL · {snap.counts.total_open} open · {snap.jobs.length} jobs
+              SQLite WAL · {snap.counts.total_open} {t.footer.openLabel} · {snap.jobs.length}{' '}
+              {t.footer.jobsLabel}
             </span>
-            <span className="hidden text-slate-400 sm:inline">|</span>
+            <span className="hidden opacity-50 sm:inline">|</span>
             <button
               type="button"
               onClick={() => setTab('settings')}
@@ -213,16 +305,17 @@ export function MainApp() {
             >
               {snap.dataDirValid
                 ? `${snap.config.data_dir} (${snap.lastSync?.status ?? 'READY'})`
-                : 'Private Hub: local only'}
+                : t.footer.localOnly}
             </button>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            <SeasonalFooterPill spec={seasonal} />
             {snap.lastSync && (
-              <span className="hidden sm:inline">
+              <span className="td-chrome-muted hidden md:inline">
                 {formatShortTimestamp(snap.lastSync.timestamp_utc, lang)}
               </span>
             )}
-            <span>{snap.config.machine_role}</span>
+            <span className="td-chrome-muted">{snap.config.machine_role}</span>
           </div>
         </footer>
       )}
@@ -231,6 +324,7 @@ export function MainApp() {
         <UndoToast
           label={lang === 'vi' ? undo.label_vi : undo.label_en}
           undoText={t.common.undo}
+          closeLabel={t.common.close}
           onUndo={() =>
             void undoLast(undo.id).then(() => {
               setUndo(null);

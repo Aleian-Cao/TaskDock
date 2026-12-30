@@ -102,6 +102,8 @@ const DEMO_SNAPSHOT: Snapshot = {
     sync_debounce_secs: 120,
     toast_enabled: true,
     pill_visible: true,
+    seasonal_ui: true,
+    seasonal_preview: null,
   },
   remoteUrl: null,
   lastSync: null,
@@ -115,6 +117,30 @@ const DEMO_SNAPSHOT: Snapshot = {
 export async function getSnapshot(): Promise<Snapshot> {
   if (!isTauriRuntime()) return DEMO_SNAPSHOT;
   return invoke<Snapshot>('get_snapshot');
+}
+
+export async function setAppearance(patch: {
+  theme?: AppConfig['theme'];
+  lang?: AppConfig['lang'];
+  seasonalUi?: boolean;
+  seasonalPreview?: string | null;
+}): Promise<AppConfig> {
+  if (!isTauriRuntime()) {
+    return {
+      ...DEMO_SNAPSHOT.config,
+      ...(patch.theme ? { theme: patch.theme } : {}),
+      ...(patch.lang ? { lang: patch.lang } : {}),
+      ...(patch.seasonalUi !== undefined ? { seasonal_ui: patch.seasonalUi } : {}),
+      ...(patch.seasonalPreview !== undefined ? { seasonal_preview: patch.seasonalPreview } : {}),
+    };
+  }
+  return invoke<AppConfig>('set_appearance', {
+    theme: patch.theme ?? null,
+    lang: patch.lang ?? null,
+    seasonalUi: patch.seasonalUi ?? null,
+    seasonalPreview:
+      patch.seasonalPreview === undefined ? null : (patch.seasonalPreview ?? ''),
+  });
 }
 
 export async function saveSettings(config: AppConfig): Promise<AppConfig> {
