@@ -9,13 +9,21 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import type { TranslationDict } from '../../i18n/vi';
-import { addDaysToIsoDate, formatShortDue } from '../../lib/format';
+import {
+  addDaysToIsoDate,
+  daysUntilDate,
+  formatCompactCountdown,
+  formatCountdown,
+  formatShortDue,
+  selectWorkQueue,
+} from '../../lib/format';
 import {
   deferTodo,
   deleteCluster,
   deleteTodo,
   saveCluster,
   saveTodo,
+  setTodoFocus,
   setTodoStatus,
 } from '../../lib/host';
 import type { Cluster, Snapshot, TodoItem, UndoEntry } from '../../types/api';
@@ -28,10 +36,11 @@ interface TodosTabProps {
   onUndoCreated: (entry: UndoEntry) => void;
 }
 
-type StatusFilter = 'open' | 'overdue' | 'done' | 'all';
+type StatusFilter = 'open' | 'today_focus' | 'soon_7d' | 'overdue' | 'done' | 'all';
 
-// UX: Dense single-line cluster rows (zero card-ception). Clicking a row reveals full notes inline.
+// UX: Dense single-line cluster rows (zero card-ception) with Focus Today + 7-day lookahead chips.
 export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
+  const lang = snap.config.lang;
   const [filter, setFilter] = useState<StatusFilter>('open');
   const [query, setQuery] = useState('');
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -91,6 +100,9 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
     onRefresh();
   };
 
+  const queue = selectWorkQueue(snap.todos, snap.todayVn);
+  const todayFocusCount = queue.urgent.length + queue.focusedToday.length;
+
   const q = query.trim().toLowerCase();
   const filterTodo = (item: TodoItem) => {
     if (item.deleted_at_utc || item.status === 'archived') return false;
@@ -98,6 +110,21 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
       return false;
     }
     if (filter === 'open') return item.status === 'open';
+    if (filter === 'today_focus') {
+      return (
+        item.status === 'open' &&
+        ((!!item.due_date && item.due_date <= snap.todayVn) ||
+          (!!item.focus_date && item.focus_date <= snap.todayVn))
+      );
+    }
+    if (filter === 'soon_7d') {
+      return (
+        item.status === 'open' &&
+        !!item.due_date &&
+        item.due_date > snap.todayVn &&
+        daysUntilDate(item.due_date, snap.todayVn) <= 7
+      );
+    }
     if (filter === 'done') return item.status === 'done';
     if (filter === 'overdue') {
       return item.status === 'open' && !!item.due_date && item.due_date < snap.todayVn;
@@ -108,14 +135,23 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
   const filteredTodos = snap.todos.filter(filterTodo);
   const doneCount = snap.todos.filter((i) => !i.deleted_at_utc && i.status === 'done').length;
 
+  const handleToggleFocus = (item: TodoItem, isPinned: boolean) => {
+    void setTodoFocus(item.id, isPinned ? null : snap.todayVn).then((u) => {
+      if (u) onUndoCreated(u);
+      onRefresh();
+    });
+  };
+
   return (
     <div className="space-y-3">
-      {/* Compact single toolbar — single monochrome CTA + hairline filters + search */}
+      {/* Compact single toolbar — single primary CTA + hairline filter chips + search */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="td-no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
           {(
             [
               ['open', t.todos.filterOpen, snap.counts.total_open],
+              ['today_focus', t.todos.filterFocusToday, todayFocusCount],
+              ['soon_7d', t.todos.filterSoon7d, snap.counts.due_soon_7d],
               ['overdue', t.todos.filterOverdue, snap.counts.overdue],
               ['done', t.todos.filterDone, doneCount],
               ['all', t.todos.filterAll, snap.counts.total_open + doneCount],
@@ -136,7 +172,11 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                 <span>{lbl}</span>
                 <span
                   className={`font-mono text-[10px] tabular-nums ${
-                    k === 'overdue' && cnt > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''
+                    k === 'overdue' && cnt > 0
+                      ? 'font-semibold text-red-700 dark:text-red-400'
+                      : k === 'today_focus' && cnt > 0
+                        ? 'font-semibold text-blue-700 dark:text-blue-300'
+                        : ''
                   }`}
                 >
                   {cnt}
@@ -357,7 +397,15 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                     const isOverdue =
                       item.status === 'open' && !!item.due_date && item.due_date < snap.todayVn;
                     const isToday = item.status === 'open' && item.due_date === snap.todayVn;
+                    const isPinned =
+                      item.status === 'open' && !!item.focus_date && item.focus_date <= snap.todayVn;
+                    const canFocusAction =
+                      item.status === 'open' &&
+                      (isPinned || !item.due_date || item.due_date > snap.todayVn);
+                    const daysLeft =
+                      item.due_date ? daysUntilDate(item.due_date, snap.todayVn) : null;
                     const isExpanded = expandedId === item.id;
+
                     return (
                       <div
                         key={item.id}
@@ -406,10 +454,15 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                             )}
                           </button>
 
-                          <div className="flex shrink-0 items-center gap-2.5">
+                          <div className="flex shrink-0 items-center gap-2">
+                            {isPinned && (
+                              <span className="inline-flex shrink-0 items-center rounded border border-blue-500/35 bg-blue-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-300">
+                                {t.todos.focusBadge}
+                              </span>
+                            )}
                             {item.priority === 'high' && item.status === 'open' && (
                               <span
-                                className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400"
+                                className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-red-700 dark:text-red-400"
                                 title={t.todos.priorityHigh}
                               >
                                 <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
@@ -423,21 +476,39 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                             )}
                             {item.due_date && (
                               <span
-                                title={item.due_date}
-                                className={`w-10 text-right font-mono text-[11px] tabular-nums ${
+                                title={
+                                  daysLeft !== null
+                                    ? `${item.due_date} · ${formatCountdown(daysLeft, lang)}`
+                                    : item.due_date
+                                }
+                                className={`whitespace-nowrap text-right font-mono text-[11px] tabular-nums ${
                                   isOverdue
-                                    ? 'font-semibold text-red-600 dark:text-red-400'
+                                    ? 'font-semibold text-red-700 dark:text-red-400'
                                     : isToday
-                                      ? 'font-semibold text-blue-600 dark:text-blue-400'
-                                      : 'td-muted'
+                                      ? 'font-semibold text-blue-700 dark:text-blue-300'
+                                      : item.status === 'open' && daysLeft !== null && daysLeft <= 2
+                                        ? 'font-semibold text-amber-700 dark:text-amber-300'
+                                        : 'td-muted'
                                 }`}
                               >
                                 {formatShortDue(item.due_date)}
+                                {item.status === 'open' && daysLeft !== null && daysLeft !== 0
+                                  ? ` · ${formatCompactCountdown(daysLeft, lang)}`
+                                  : ''}
                               </span>
                             )}
 
-                            {/* Actions hidden at rest so due dates align flush right; hover or expand row reveals them */}
+                            {/* Hover / focus-within desktop actions so due dates stay flush right at rest */}
                             <div className="hidden shrink-0 items-center gap-0.5 sm:group-hover:flex sm:group-focus-within:flex">
+                              {canFocusAction && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleFocus(item, isPinned)}
+                                  className="whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-500/10 dark:text-blue-300"
+                                >
+                                  {isPinned ? t.todos.unpinToday : t.todos.focusToday}
+                                </button>
+                              )}
                               {item.status === 'open' && (
                                 <button
                                   type="button"
@@ -494,6 +565,15 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                               <p className="td-muted leading-relaxed">{item.notes}</p>
                             )}
                             <div className="flex flex-wrap items-center gap-1.5 sm:hidden">
+                              {canFocusAction && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleFocus(item, isPinned)}
+                                  className="rounded border border-blue-500/40 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300"
+                                >
+                                  {isPinned ? t.todos.unpinToday : t.todos.focusToday}
+                                </button>
+                              )}
                               {item.status === 'open' && (
                                 <button
                                   type="button"
@@ -529,7 +609,7 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
                               <button
                                 type="button"
                                 onClick={() => setPendingDeleteTodo(item)}
-                                className="rounded border border-red-500/40 px-2 py-0.5 text-[11px] text-red-600 dark:text-red-400"
+                                className="rounded border border-red-500/40 px-2 py-0.5 text-[11px] text-red-700 dark:text-red-400"
                               >
                                 {t.todos.deletePermanent}
                               </button>

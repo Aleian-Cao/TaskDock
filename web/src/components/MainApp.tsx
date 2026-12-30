@@ -12,7 +12,7 @@ import {
 } from '../lib/host';
 import { getSeasonalSpec } from '../lib/seasonal';
 import { applyThemeToDom, type ResolvedTheme } from '../lib/theme';
-import type { Snapshot, ThemeMode, UndoEntry } from '../types/api';
+import type { Snapshot, SyncReport, ThemeMode, UndoEntry } from '../types/api';
 import { AuditTab } from './tabs/AuditTab';
 import { JobsTab } from './tabs/JobsTab';
 import { SettingsTab } from './tabs/SettingsTab';
@@ -20,6 +20,7 @@ import { TodosTab } from './tabs/TodosTab';
 import { AppearanceMenu } from './ui/AppearanceMenu';
 import { ErrorCard3Part } from './ui/ErrorCard3Part';
 import { SeasonalFooterPill, SeasonalRibbon } from './ui/SeasonalChrome';
+import { SyncStatusToast } from './ui/SyncStatusToast';
 import { UndoToast } from './ui/UndoToast';
 
 type TabKey = 'todos' | 'jobs' | 'audit' | 'settings';
@@ -31,6 +32,7 @@ export function MainApp() {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<TabKey>('todos');
   const [undo, setUndo] = useState<UndoEntry | null>(null);
+  const [syncToast, setSyncToast] = useState<SyncReport | null>(null);
   const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({});
   const [syncing, setSyncing] = useState(false);
 
@@ -134,12 +136,41 @@ export function MainApp() {
   const handleQuickSync = async () => {
     if (!snap?.dataDirValid) {
       setTab('settings');
+      setSyncToast({
+        provider: 'git',
+        status: 'LOCAL_ONLY_NO_REMOTE',
+        message_vi: getDict('vi').syncToast.needsSetupMsg,
+        message_en: getDict('en').syncToast.needsSetupMsg,
+        detail: '',
+        files_committed: 0,
+        imported_clusters: 0,
+        imported_todos: 0,
+        imported_jobs: 0,
+        imported_runs: 0,
+        timestamp_utc: new Date().toISOString(),
+      });
       return;
     }
     setSyncing(true);
     try {
-      await syncNow();
+      const report = await syncNow();
+      if (report) setSyncToast(report);
       refresh();
+    } catch (e: unknown) {
+      const errText = String(e);
+      setSyncToast({
+        provider: 'git',
+        status: 'GIT_ERROR',
+        message_vi: `${getDict('vi').syncToast.failedTitle}: ${errText}`,
+        message_en: `${getDict('en').syncToast.failedTitle}: ${errText}`,
+        detail: errText,
+        files_committed: 0,
+        imported_clusters: 0,
+        imported_todos: 0,
+        imported_jobs: 0,
+        imported_runs: 0,
+        timestamp_utc: new Date().toISOString(),
+      });
     } finally {
       setSyncing(false);
     }
@@ -318,6 +349,21 @@ export function MainApp() {
             <span className="td-chrome-muted">{snap.config.machine_role}</span>
           </div>
         </footer>
+      )}
+
+      {syncToast && (
+        <SyncStatusToast
+          report={syncToast}
+          lang={lang}
+          openSettingsLabel={t.syncToast.openSettings}
+          closeLabel={t.common.close}
+          offsetAboveUndo={!!undo}
+          onOpenSettings={() => {
+            setTab('settings');
+            setSyncToast(null);
+          }}
+          onClose={() => setSyncToast(null)}
+        />
       )}
 
       {undo && (

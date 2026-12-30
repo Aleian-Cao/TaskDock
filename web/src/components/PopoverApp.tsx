@@ -10,7 +10,14 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getDict } from '../i18n';
-import { addDaysToIsoDate, formatShortDue, formatShortTimestamp } from '../lib/format';
+import {
+  addDaysToIsoDate,
+  daysUntilDate,
+  formatCountdown,
+  formatShortDue,
+  formatShortTimestamp,
+  selectWorkQueue,
+} from '../lib/format';
 import {
   ackReminder,
   catchUpRuns,
@@ -23,6 +30,7 @@ import {
   openLocalPath,
   saveTodo,
   setPopoverDismissLock,
+  setTodoFocus,
   setTodoStatus,
   showMain,
   snoozeJob,
@@ -43,7 +51,7 @@ function formatSlotKey(slotKey: string | null): string {
   return `${m[3]}/${m[2]} ${m[4]} ${m[5]}`;
 }
 
-// UX: High-density quick drawer. Harmonizes with Light / Dark / INS Mode + Seasonal hairline ribbon.
+// UX: High-density quick drawer with Smart Work Queue (Urgent / Focused Today / Upcoming 7d & High).
 export function PopoverApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
@@ -100,7 +108,10 @@ export function PopoverApp() {
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z' && undo) {
         e.preventDefault();
-        void undoLast(undo.id).then(() => setUndo(null));
+        void undoLast(undo.id).then(() => {
+          setUndo(null);
+          refresh();
+        });
       }
     };
     window.addEventListener('keydown', onKey);
@@ -123,12 +134,10 @@ export function PopoverApp() {
   const missed = snap?.missedRuns ?? [];
   const reminders = (snap?.runs ?? []).filter((r) => r.status === 'reminder_ready');
   const todayVn = snap?.todayVn ?? '9999-12-31';
-  const urgentTodos = (snap?.todos ?? [])
-    .filter(
-      (item) =>
-        !item.deleted_at_utc && item.status === 'open' && item.due_date && item.due_date <= todayVn
-    )
-    .sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''));
+  const queue = snap
+    ? selectWorkQueue(snap.todos, todayVn)
+    : { urgent: [], focusedToday: [], upcomingSoon7d: [] };
+  const { urgent: urgentTodos, focusedToday, upcomingSoon7d } = queue;
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,14 +155,27 @@ export function PopoverApp() {
 
   const handleComplete = async (todoId: string) => {
     const entry = await setTodoStatus(todoId, 'done');
-    setUndo(entry);
+    if (entry) setUndo(entry);
     refresh();
   };
 
   const handleMoveTomorrow = async (todoId: string) => {
     if (!snap) return;
     const entry = await deferTodo(todoId, addDaysToIsoDate(snap.todayVn, 1));
-    setUndo(entry);
+    if (entry) setUndo(entry);
+    refresh();
+  };
+
+  const handleFocusToday = async (todoId: string) => {
+    if (!snap) return;
+    const entry = await setTodoFocus(todoId, snap.todayVn);
+    if (entry) setUndo(entry);
+    refresh();
+  };
+
+  const handleUnpinFocus = async (todoId: string) => {
+    const entry = await setTodoFocus(todoId, null);
+    if (entry) setUndo(entry);
     refresh();
   };
 
@@ -181,12 +203,24 @@ export function PopoverApp() {
     }
   };
 
-  const allEmpty = missed.length === 0 && reminders.length === 0 && urgentTodos.length === 0;
+  const totalOpen = snap?.counts.total_open ?? 0;
+  // Green empty state ONLY when literally zero missed runs, zero reminders, and zero open tasks.
+  const allEmpty = missed.length === 0 && reminders.length === 0 && totalOpen === 0;
+  const noVisibleSections =
+    missed.length === 0 &&
+    reminders.length === 0 &&
+    urgentTodos.length === 0 &&
+    focusedToday.length === 0 &&
+    upcomingSoon7d.length === 0;
   const selectedCount = Object.values(selectedMissed).filter(Boolean).length;
+
+  const hasSoonestUrgentWarning = upcomingSoon7d.some(
+    (item) => item.due_date !== null && daysUntilDate(item.due_date, todayVn) <= 2
+  );
 
   return (
     <div className="td-surface td-border flex h-full w-full flex-col overflow-hidden rounded-lg border shadow-lg">
-      {/* Compact header matching chrome theme (navy in INS Mode) + seasonal ribbon */}
+      {/* Compact header matching chrome theme (navy in INS Mode) + honest count strip */}
       <div
         className="td-chrome relative flex items-center justify-between gap-2 border-b px-3 py-2"
         style={seasonal ? { backgroundImage: seasonal.headerWash } : undefined}
@@ -206,7 +240,7 @@ export function PopoverApp() {
                     snap.counts.missed_jobs > 0
                       ? isIns
                         ? 'font-semibold text-amber-300'
-                        : 'font-semibold text-amber-600 dark:text-amber-400'
+                        : 'font-semibold text-amber-700 dark:text-amber-400'
                       : ''
                   }
                 >
@@ -218,7 +252,7 @@ export function PopoverApp() {
                     snap.counts.overdue > 0
                       ? isIns
                         ? 'font-semibold text-rose-300'
-                        : 'font-semibold text-red-600 dark:text-red-400'
+                        : 'font-semibold text-red-700 dark:text-red-400'
                       : ''
                   }
                 >
@@ -227,6 +261,18 @@ export function PopoverApp() {
                 <span>·</span>
                 <span>
                   {snap.counts.due_today} {t.counts.today.toLowerCase()}
+                </span>
+                <span>·</span>
+                <span
+                  className={
+                    snap.counts.upcoming > 0
+                      ? isIns
+                        ? 'font-semibold text-sky-200'
+                        : 'font-semibold text-blue-700 dark:text-sky-300'
+                      : ''
+                  }
+                >
+                  {snap.counts.upcoming} {t.counts.upcoming.toLowerCase()}
                 </span>
                 <span>·</span>
                 <span>
@@ -421,15 +467,22 @@ export function PopoverApp() {
           </section>
         )}
 
-        {/* Dense Urgent Todos list */}
+        {/* Dense Urgent Todos list (Overdue & Due Today) */}
         {snap && urgentTodos.length > 0 && (
-          <section aria-labelledby="sec-urgent">
-            <div className="td-muted px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider">
+          <section
+            aria-labelledby="sec-urgent"
+            className={focusedToday.length > 0 || upcomingSoon7d.length > 0 ? 'td-border border-b' : ''}
+          >
+            <h2
+              id="sec-urgent"
+              className="td-muted px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider"
+            >
               {t.popover.urgentSection} ({urgentTodos.length})
-            </div>
+            </h2>
             <div className="divide-y divide-[var(--td-border)]">
               {urgentTodos.map((item) => {
                 const isOverdue = (item.due_date ?? '') < snap.todayVn;
+                const days = item.due_date ? daysUntilDate(item.due_date, snap.todayVn) : 0;
                 const cluster = snap.clusters.find((c) => c.id === item.cluster_id);
                 return (
                   <div
@@ -461,11 +514,11 @@ export function PopoverApp() {
                     <div className="flex shrink-0 flex-col items-end gap-0.5">
                       {item.due_date && (
                         <span
-                          title={item.due_date}
+                          title={`${item.due_date} · ${formatCountdown(days, lang)}`}
                           className={`font-mono text-[10px] tabular-nums ${
                             isOverdue
-                              ? 'font-semibold text-red-600 dark:text-red-400'
-                              : 'td-muted'
+                              ? 'font-semibold text-red-700 dark:text-red-400'
+                              : 'font-semibold text-blue-700 dark:text-blue-300'
                           }`}
                         >
                           {formatShortDue(item.due_date)}
@@ -486,6 +539,185 @@ export function PopoverApp() {
           </section>
         )}
 
+        {/* Focused Today (pinned via focus_date <= todayVn, preserves real due_date) */}
+        {snap && focusedToday.length > 0 && (
+          <section
+            aria-labelledby="sec-focused"
+            data-section="focused-today"
+            className={upcomingSoon7d.length > 0 ? 'td-border border-b' : ''}
+          >
+            <h2
+              id="sec-focused"
+              className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400"
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+              {t.popover.focusedSection} ({focusedToday.length})
+            </h2>
+            <div className="divide-y divide-[var(--td-border)]">
+              {focusedToday.map((item) => {
+                const cluster = snap.clusters.find((c) => c.id === item.cluster_id);
+                const days = item.due_date ? daysUntilDate(item.due_date, snap.todayVn) : null;
+                return (
+                  <div
+                    key={item.id}
+                    className="group flex items-start gap-2 border-l-2 border-l-blue-500 px-3 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleComplete(item.id)}
+                      aria-label={`${t.todos.markDone}: ${item.title}`}
+                      className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="line-clamp-2 text-[12px] font-medium leading-snug">
+                        {item.title}
+                      </div>
+                      <div className="td-muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                        {cluster && (
+                          <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: cluster.color }}
+                            />
+                            <span className="truncate">{cluster.name}</span>
+                          </span>
+                        )}
+                        {item.priority === 'high' && (
+                          <span className="font-semibold uppercase text-red-700 dark:text-red-400">
+                            {t.todos.priorityHigh}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {item.due_date && days !== null && (
+                        <span
+                          title={item.due_date}
+                          className={`whitespace-nowrap font-mono text-[10px] tabular-nums ${
+                            days <= 2
+                              ? 'font-semibold text-amber-700 dark:text-amber-300'
+                              : 'td-muted'
+                          }`}
+                        >
+                          {formatShortDue(item.due_date)} · {formatCountdown(days, lang)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleUnpinFocus(item.id)}
+                        className="td-muted whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-medium hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                      >
+                        {t.todos.unpinToday}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Upcoming Soon (7 days & High priority) with 1-click Focus Today */}
+        {snap && upcomingSoon7d.length > 0 && (
+          <section aria-labelledby="sec-upcoming" data-section="upcoming-soon">
+            <h2
+              id="sec-upcoming"
+              className={`flex items-center gap-1.5 px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider ${
+                hasSoonestUrgentWarning
+                  ? 'text-amber-700 dark:text-amber-300'
+                  : 'td-muted'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  hasSoonestUrgentWarning ? 'bg-amber-500' : 'bg-blue-500'
+                }`}
+              />
+              {t.popover.upcomingSoonSection} ({upcomingSoon7d.length})
+            </h2>
+            <div className="divide-y divide-[var(--td-border)]">
+              {upcomingSoon7d.map((item) => {
+                const cluster = snap.clusters.find((c) => c.id === item.cluster_id);
+                const days = item.due_date ? daysUntilDate(item.due_date, snap.todayVn) : null;
+                const isImminent = days !== null && days <= 2;
+                return (
+                  <div
+                    key={item.id}
+                    className="group flex items-start gap-2 px-3 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void handleComplete(item.id)}
+                      aria-label={`${t.todos.markDone}: ${item.title}`}
+                      className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="line-clamp-2 text-[12px] font-medium leading-snug">
+                        {item.title}
+                      </div>
+                      <div className="td-muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
+                        {cluster && (
+                          <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: cluster.color }}
+                            />
+                            <span className="truncate">{cluster.name}</span>
+                          </span>
+                        )}
+                        {item.priority === 'high' && (
+                          <span className="inline-flex items-center gap-1 font-semibold uppercase text-red-700 dark:text-red-400">
+                            <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                            {t.todos.priorityHigh}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-1">
+                      {item.due_date && days !== null && (
+                        <span
+                          title={item.due_date}
+                          className={`whitespace-nowrap font-mono text-[10px] tabular-nums ${
+                            isImminent
+                              ? 'font-semibold text-amber-700 dark:text-amber-300'
+                              : 'td-muted'
+                          }`}
+                        >
+                          {formatCountdown(days, lang)} · {formatShortDue(item.due_date)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleFocusToday(item.id)}
+                        className="td-border whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                      >
+                        {t.todos.focusToday}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Neutral notice when open tasks exist further out (>7d, normal/low priority) */}
+        {snap && !allEmpty && noVisibleSections && (
+          <div className="flex flex-col items-center justify-center px-6 py-8 text-center">
+            <p className="td-muted text-xs">
+              {totalOpen} {t.popover.laterOpenSummary}
+            </p>
+            <button
+              type="button"
+              onClick={() => void showMain()}
+              className="td-cta mt-3 rounded px-3 py-1.5 text-xs font-medium"
+            >
+              {t.popover.emptyCta}
+            </button>
+          </div>
+        )}
+
+        {/* Green empty state strictly ONLY when missed=0, reminders=0, total_open=0 */}
         {snap && allEmpty && (
           <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
             <CheckCircle2 className="h-6 w-6 text-emerald-500" aria-hidden="true" />

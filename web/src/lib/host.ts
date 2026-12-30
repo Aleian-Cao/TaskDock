@@ -7,6 +7,8 @@ import type {
   LocalVars,
   RunLogEvent,
   Snapshot,
+  SyncDiagnostics,
+  SyncJoinInfo,
   SyncReport,
   TodoItem,
   UiAlert,
@@ -27,6 +29,8 @@ const DEMO_SNAPSHOT: Snapshot = {
   counts: {
     overdue: 1,
     due_today: 1,
+    focused_today: 0,
+    due_soon_7d: 1,
     upcoming: 1,
     done_today: 0,
     total_open: 3,
@@ -57,6 +61,7 @@ const DEMO_SNAPSHOT: Snapshot = {
       status: 'open',
       due_date: '2026-12-29',
       due_time_vn: null,
+      focus_date: null,
       source_job_id: null,
       sort_order: 0,
       created_at_utc: '2026-12-29T00:00:00Z',
@@ -74,8 +79,27 @@ const DEMO_SNAPSHOT: Snapshot = {
       status: 'open',
       due_date: '2026-12-30',
       due_time_vn: '10:00',
+      focus_date: null,
       source_job_id: null,
       sort_order: 1,
+      created_at_utc: '2026-12-30T00:00:00Z',
+      completed_at_utc: null,
+      updated_at_utc: '2026-12-30T00:00:00Z',
+      updated_by_host: 'preview',
+      deleted_at_utc: null,
+    },
+    {
+      id: 'd3',
+      cluster_id: 'demo-general',
+      title: 'Upcoming high-priority sample task',
+      notes: '',
+      priority: 'high',
+      status: 'open',
+      due_date: '2027-01-01',
+      due_time_vn: null,
+      focus_date: null,
+      source_job_id: null,
+      sort_order: 2,
       created_at_utc: '2026-12-30T00:00:00Z',
       completed_at_utc: null,
       updated_at_utc: '2026-12-30T00:00:00Z',
@@ -107,6 +131,17 @@ const DEMO_SNAPSHOT: Snapshot = {
   },
   remoteUrl: null,
   lastSync: null,
+  syncDiagnostics: {
+    data_dir_valid: false,
+    has_git_dir: false,
+    has_remote: false,
+    has_upstream: false,
+    branch: 'main',
+    remote_url: null,
+    git_available: true,
+    gh_available: false,
+    missing_local_vars: [],
+  },
   nowVn: '30/12 11:00 VN',
   nowLocal: '29/12 22:00 CST',
   todayVn: '2026-12-30',
@@ -181,6 +216,41 @@ export async function deferTodo(todoId: string, targetDate: string): Promise<Und
   return invoke<UndoEntry>('defer_todo', { todoId, targetDate });
 }
 
+export async function setTodoFocus(
+  todoId: string,
+  focusDate: string | null
+): Promise<UndoEntry> {
+  if (!isTauriRuntime()) {
+    const target = DEMO_SNAPSHOT.todos.find((item) => item.id === todoId);
+    const prevJson = JSON.stringify(target ?? {});
+    if (target) {
+      target.focus_date = focusDate;
+      DEMO_SNAPSHOT.counts.focused_today = DEMO_SNAPSHOT.todos.filter(
+        (item) =>
+          !item.deleted_at_utc &&
+          item.status === 'open' &&
+          item.focus_date !== null &&
+          item.focus_date <= DEMO_SNAPSHOT.todayVn
+      ).length;
+    }
+    return {
+      id: `preview-focus-${Date.now()}`,
+      entity_type: 'todo',
+      entity_id: todoId,
+      action: focusDate ? 'focus_today' : 'unpin_focus',
+      prev_json: prevJson,
+      label_vi: focusDate
+        ? `Đã ghim làm hôm nay: ${target?.title ?? todoId}`
+        : `Đã bỏ ghim hôm nay: ${target?.title ?? todoId}`,
+      label_en: focusDate
+        ? `Pinned for today: ${target?.title ?? todoId}`
+        : `Unpinned from today: ${target?.title ?? todoId}`,
+      created_at_utc: new Date().toISOString(),
+    };
+  }
+  return invoke<UndoEntry>('set_todo_focus', { todoId, focusDate });
+}
+
 export async function deleteTodo(todoId: string): Promise<boolean> {
   return invoke<boolean>('delete_todo', { todoId });
 }
@@ -229,7 +299,101 @@ export async function snoozeJob(
 }
 
 export async function syncNow(): Promise<SyncReport> {
+  if (!isTauriRuntime()) {
+    return {
+      provider: 'git',
+      status: 'LOCAL_ONLY_NO_REMOTE',
+      message_vi: 'Chế độ xem trước trình duyệt — chưa kết nối Private Hub.',
+      message_en: 'Browser preview mode — no Private Hub connected.',
+      detail: '',
+      files_committed: 0,
+      imported_clusters: 0,
+      imported_todos: 0,
+      imported_jobs: 0,
+      imported_runs: 0,
+      timestamp_utc: new Date().toISOString(),
+    };
+  }
   return invoke<SyncReport>('sync_now');
+}
+
+export async function getSyncJoinCode(): Promise<SyncJoinInfo> {
+  if (!isTauriRuntime()) {
+    const remoteUrl =
+      DEMO_SNAPSHOT.remoteUrl ?? 'https://github.com/you/TaskDock-Data.git';
+    const payload = JSON.stringify({
+      v: 1,
+      remote_url: remoteUrl,
+      branch: 'main',
+      suggested_role: 'personal-pc',
+    });
+    const b64 = btoa(payload).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+    return {
+      code: `TD1:${b64}`,
+      remoteUrl,
+      branch: 'main',
+      suggestedRole: 'personal-pc',
+    };
+  }
+  return invoke<SyncJoinInfo>('get_sync_join_code');
+}
+
+export async function parseSyncJoinCode(code: string): Promise<SyncJoinInfo> {
+  if (!isTauriRuntime()) {
+    const trimmed = code.trim();
+    if (!trimmed.startsWith('TD1:')) {
+      throw new Error('Join code must start with TD1:');
+    }
+    const raw = trimmed.slice(4).replace(/-/g, '+').replace(/_/g, '/');
+    const pad = raw.length % 4 === 0 ? '' : '='.repeat(4 - (raw.length % 4));
+    const parsed = JSON.parse(atob(raw + pad)) as {
+      remote_url?: string;
+      remoteUrl?: string;
+      branch?: string;
+      suggested_role?: string;
+      suggestedRole?: string;
+    };
+    const remoteUrl = parsed.remote_url ?? parsed.remoteUrl ?? '';
+    if (!remoteUrl) throw new Error('Missing remoteUrl in TD1 code');
+    return {
+      code: trimmed,
+      remoteUrl,
+      branch: parsed.branch ?? 'main',
+      suggestedRole: parsed.suggested_role ?? parsed.suggestedRole ?? 'personal-pc',
+    };
+  }
+  return invoke<SyncJoinInfo>('parse_sync_join_code', { code });
+}
+
+export async function cloneAndConnectHub(input: {
+  codeOrUrl: string;
+  targetDir: string;
+  machineRole: string;
+  machineName: string;
+}): Promise<SyncReport> {
+  if (!isTauriRuntime()) {
+    return {
+      provider: 'git',
+      status: 'SYNCED',
+      message_vi: `Đã mô phỏng clone về ${input.targetDir}.`,
+      message_en: `Preview clone simulated to ${input.targetDir}.`,
+      detail: '',
+      files_committed: 0,
+      imported_clusters: 1,
+      imported_todos: 3,
+      imported_jobs: 0,
+      imported_runs: 0,
+      timestamp_utc: new Date().toISOString(),
+    };
+  }
+  return invoke<SyncReport>('clone_and_connect_hub', input);
+}
+
+export async function getSyncDiagnostics(): Promise<SyncDiagnostics> {
+  if (!isTauriRuntime()) {
+    return DEMO_SNAPSHOT.syncDiagnostics;
+  }
+  return invoke<SyncDiagnostics>('get_sync_diagnostics');
 }
 
 export async function setRemoteUrl(url: string): Promise<void> {

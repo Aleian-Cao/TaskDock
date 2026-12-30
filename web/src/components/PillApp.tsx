@@ -1,6 +1,7 @@
 import { Loader2, Maximize2, Pin, PinOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getDict } from '../i18n';
+import { daysUntilDate, formatCountdown, selectWorkQueue } from '../lib/format';
 import {
   getSnapshot,
   onChanged,
@@ -14,7 +15,7 @@ import { applyThemeToDom, type ResolvedTheme } from '../lib/theme';
 import type { Snapshot } from '../types/api';
 import { SeasonalRibbon } from './ui/SeasonalChrome';
 
-// UX: Minimal Windows-native taskbar strip supporting Light / Dark / INS Mode + subtle seasonal hairline.
+// UX: Minimal Windows-native taskbar strip with honest 5-tier work-queue priority + INS/Seasonal support.
 export function PillApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>('dark');
@@ -61,19 +62,15 @@ export function PillApp() {
     : null;
 
   const counts = snap?.counts;
+  const todayVn = snap?.todayVn ?? '9999-12-31';
   const isRunning = (counts?.running_jobs ?? 0) > 0 || (snap?.activeRunIds.length ?? 0) > 0;
   const missed = counts?.missed_jobs ?? 0;
   const overdue = counts?.overdue ?? 0;
   const today = counts?.due_today ?? 0;
   const reminders = counts?.reminder_ready ?? 0;
+  const totalOpen = counts?.total_open ?? 0;
 
-  const urgentTodo = snap?.todos.find(
-    (item) =>
-      !item.deleted_at_utc &&
-      item.status === 'open' &&
-      item.due_date !== null &&
-      item.due_date <= (snap?.todayVn ?? '9999-12-31')
-  );
+  const queue = snap ? selectWorkQueue(snap.todos, todayVn) : null;
 
   const segments: string[] = [];
   if (missed > 0) segments.push(`${missed} ${t.counts.missed.toLowerCase()}`);
@@ -83,33 +80,94 @@ export function PillApp() {
     segments.push(`${reminders} ${t.counts.reminders.toLowerCase()}`);
   }
 
-  const label = isRunning
-    ? t.pill.runningLabel
-    : segments.length > 0
-      ? segments.join(' · ')
-      : urgentTodo
-        ? urgentTodo.title
-        : t.pill.allClear;
+  // Fallback for open tasks beyond 7d and non-high priority so Pill never says "All clear" while open work exists.
+  const fallbackOpenTodo =
+    snap &&
+    queue &&
+    queue.urgent.length === 0 &&
+    queue.focusedToday.length === 0 &&
+    queue.upcomingSoon7d.length === 0
+      ? [...snap.todos]
+          .filter((item) => !item.deleted_at_utc && item.status === 'open')
+          .sort((a, b) => (a.due_date ?? '9999-12-31').localeCompare(b.due_date ?? '9999-12-31'))[0]
+      : undefined;
 
-  const dotClass = isRunning
-    ? isIns
-      ? 'bg-sky-300'
-      : 'bg-sky-500'
-    : missed > 0
+  const nextUpcoming = queue?.upcomingSoon7d[0] ?? fallbackOpenTodo;
+  const nextUpcomingDays =
+    nextUpcoming?.due_date ? daysUntilDate(nextUpcoming.due_date, todayVn) : null;
+
+  let label = t.common.loading;
+  let dotTone: 'neutral' | 'sky' | 'amber' | 'red' | 'blue' | 'green' = 'neutral';
+  let pillTier: 'loading' | 'running' | 'urgent' | 'focused' | 'upcoming' | 'clear' = 'loading';
+
+  if (snap) {
+    if (isRunning) {
+      // Tier 1: Background job running
+      pillTier = 'running';
+      label = t.pill.runningLabel;
+      dotTone = 'sky';
+    } else if (segments.length > 0) {
+      // Tier 2: Missed / overdue / due today / reminders
+      pillTier = 'urgent';
+      label = segments.join(' · ');
+      dotTone = missed > 0 ? 'amber' : overdue > 0 ? 'red' : 'blue';
+    } else if (queue && queue.urgent.length > 0) {
+      pillTier = 'urgent';
+      const firstUrgent = queue.urgent[0];
+      const days = firstUrgent.due_date ? daysUntilDate(firstUrgent.due_date, todayVn) : 0;
+      label = `${formatCountdown(days, lang)} · ${firstUrgent.title}`;
+      dotTone = days < 0 ? 'red' : 'blue';
+    } else if (queue && queue.focusedToday.length > 0) {
+      // Tier 3: Pinned focus task for today
+      pillTier = 'focused';
+      label = `${t.pill.focusPrefix}: ${queue.focusedToday[0].title}`;
+      dotTone = 'blue';
+    } else if (nextUpcoming) {
+      // Tier 4: Upcoming 7d / High priority / any open task
+      pillTier = 'upcoming';
+      if (nextUpcomingDays !== null) {
+        label = `${formatCountdown(nextUpcomingDays, lang)} · ${nextUpcoming.title}`;
+        dotTone = nextUpcomingDays <= 2 ? 'amber' : 'blue';
+      } else {
+        label = `${t.pill.openTaskPrefix} · ${nextUpcoming.title}`;
+        dotTone = 'blue';
+      }
+    } else if (totalOpen > 0) {
+      pillTier = 'upcoming';
+      label = `${totalOpen} ${t.footer.openLabel}`;
+      dotTone = 'blue';
+    } else {
+      // Tier 5: Strictly ONLY when total_open === 0
+      pillTier = 'clear';
+      label = t.pill.allClear;
+      dotTone = 'green';
+    }
+  }
+
+  const dotClass =
+    dotTone === 'sky'
       ? isIns
-        ? 'bg-amber-300'
-        : 'bg-amber-500'
-      : overdue > 0
+        ? 'bg-sky-300'
+        : 'bg-sky-500'
+      : dotTone === 'amber'
         ? isIns
-          ? 'bg-rose-400'
-          : 'bg-red-500'
-        : today > 0 || reminders > 0
+          ? 'bg-amber-300'
+          : 'bg-amber-500'
+        : dotTone === 'red'
           ? isIns
-            ? 'bg-sky-300'
-            : 'bg-blue-500'
-          : isIns
-            ? 'bg-emerald-300'
-            : 'bg-emerald-500';
+            ? 'bg-rose-400'
+            : 'bg-red-500'
+          : dotTone === 'blue'
+            ? isIns
+              ? 'bg-sky-300'
+              : 'bg-blue-500'
+            : dotTone === 'green'
+              ? isIns
+                ? 'bg-emerald-300'
+                : 'bg-emerald-500'
+              : isIns
+                ? 'bg-blue-200'
+                : 'bg-slate-400';
 
   const syncStatus = snap?.lastSync?.status;
   const syncDotClass =
@@ -140,9 +198,15 @@ export function PillApp() {
     void showMain();
   };
 
+  const pillTooltip = seasonal
+    ? `${label} — ${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'}) · ${seasonal.shortLabel}`
+    : `${label} — ${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'})`;
+
   return (
     <div className="flex h-full w-full items-center p-[2px]">
       <div
+        data-pill-tier={pillTier}
+        data-pill-dot={dotTone}
         className="td-pill-shell relative flex h-full w-full items-center gap-1 overflow-hidden rounded-md border pl-2 pr-1"
         style={seasonal ? { backgroundImage: seasonal.headerWash } : undefined}
       >
@@ -150,11 +214,7 @@ export function PillApp() {
           type="button"
           onClick={() => void togglePopover()}
           aria-label={t.pill.openPopover}
-          title={
-            seasonal
-              ? `${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'}) · ${seasonal.shortLabel}`
-              : `${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'})`
-          }
+          title={pillTooltip}
           className="flex h-full min-w-0 flex-1 items-center gap-2 rounded px-1 text-left transition-colors hover:bg-[var(--td-chrome-hover)] focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--td-chrome-focus)]"
         >
           {isRunning ? (
@@ -163,7 +223,11 @@ export function PillApp() {
               aria-hidden="true"
             />
           ) : (
-            <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
+            <span
+              data-status-dot={dotTone}
+              className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`}
+              aria-hidden="true"
+            />
           )}
 
           <span className="min-w-0 flex-1 truncate text-[12px] font-medium tabular-nums">

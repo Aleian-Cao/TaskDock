@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import ts from 'typescript';
 import { ALL_HOLIDAYS, getSeasonalSpec } from '../src/lib/seasonal.ts';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -44,10 +45,129 @@ function contrastRatio(fgHex, bgHex) {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+const VI_DIACRITIC_RE =
+  /[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđÀÁẠẢÃÂẦẤẬẨẪĂẰẮẶẲẴÈÉẸẺẼÊỀẾỆỂỄÌÍỊỈĨÒÓỌỎÕÔỒỐỘỔỖƠỜỚỢỞỠÙÚỤỦŨƯỪỨỰỬỮỲÝỴỶỸĐ]/;
+
+const HARDCODED_EN_UI_LABELS = new Set([
+  'Policy',
+  'Action',
+  'Time',
+  'Status',
+  'Summary',
+  'Log',
+  'G1 AUTO',
+  'G2 REMIND',
+  'Mon / T2',
+  'Focus today',
+  'Unpin',
+  'Sync now',
+  'All clear',
+  'Open Settings',
+  'Clone & Connect',
+  'Copy join code',
+]);
+
+const ALLOWED_ENDONYMS = new Set(['Tiếng Việt']);
+
+function checkComponentHardcodedLabels(filePath, rel, text, errors) {
+  const sf = ts.createSourceFile(filePath, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+  function getLine(node) {
+    return sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  }
+
+  function visit(node) {
+    if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+      return;
+    }
+
+    if (ts.isJsxText(node)) {
+      const trimmed = node.getText(sf).trim();
+      if (trimmed && !ALLOWED_ENDONYMS.has(trimmed)) {
+        if (VI_DIACRITIC_RE.test(trimmed)) {
+          errors.push(`${rel}:${getLine(node)}: hardcoded Vietnamese JSX text "${trimmed.slice(0, 60)}" (must move to i18n)`);
+        } else if (HARDCODED_EN_UI_LABELS.has(trimmed)) {
+          errors.push(`${rel}:${getLine(node)}: hardcoded untranslated English JSX label "${trimmed}"`);
+        }
+      }
+    } else if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
+      const val = node.text.trim();
+      if (val && !ALLOWED_ENDONYMS.has(val)) {
+        if (VI_DIACRITIC_RE.test(val)) {
+          errors.push(`${rel}:${getLine(node)}: hardcoded Vietnamese string literal "${val.slice(0, 60)}" (must move to i18n)`);
+        } else if (HARDCODED_EN_UI_LABELS.has(val)) {
+          errors.push(`${rel}:${getLine(node)}: hardcoded untranslated English string literal "${val}"`);
+        }
+      }
+    } else if (ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+      const val = node.text;
+      if (val && VI_DIACRITIC_RE.test(val)) {
+        errors.push(`${rel}:${getLine(node)}: hardcoded Vietnamese template literal "${val.trim().slice(0, 60)}" (must move to i18n)`);
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(sf);
+}
+
+// AST-based recursive i18n key extractor (supports arbitrary nesting depth & validates non-empty leaves)
+function extractI18nEntries(filePath, exportName) {
+  const content = fs.readFileSync(filePath, 'utf8');
+  const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const entries = new Map();
+
+  function getPropName(nameNode) {
+    if (ts.isIdentifier(nameNode) || ts.isStringLiteral(nameNode) || ts.isNumericLiteral(nameNode)) {
+      return nameNode.text;
+    }
+    return nameNode.getText(sf);
+  }
+
+  function walkObject(objLit, prefix) {
+    for (const prop of objLit.properties) {
+      if (!ts.isPropertyAssignment(prop)) continue;
+      const key = getPropName(prop.name);
+      const fullKey = prefix ? `${prefix}.${key}` : key;
+      const init = prop.initializer;
+      if (ts.isObjectLiteralExpression(init)) {
+        walkObject(init, fullKey);
+      } else if (ts.isStringLiteral(init) || ts.isNoSubstitutionTemplateLiteral(init)) {
+        entries.set(fullKey, { kind: 'string', value: init.text });
+      } else if (ts.isArrowFunction(init) || ts.isFunctionExpression(init)) {
+        entries.set(fullKey, { kind: 'function', value: init.getText(sf) });
+      } else {
+        entries.set(fullKey, { kind: 'other', value: init.getText(sf) });
+      }
+    }
+  }
+
+  function findExport(node) {
+    if (ts.isVariableStatement(node)) {
+      for (const decl of node.declarationList.declarations) {
+        if (ts.isIdentifier(decl.name) && decl.name.text === exportName && decl.initializer) {
+          let expr = decl.initializer;
+          while (ts.isAsExpression(expr) || ts.isSatisfiesExpression(expr) || ts.isParenthesizedExpression(expr)) {
+            expr = expr.expression;
+          }
+          if (ts.isObjectLiteralExpression(expr)) {
+            walkObject(expr, '');
+          }
+        }
+      }
+    }
+    ts.forEachChild(node, findExport);
+  }
+
+  findExport(sf);
+  return entries;
+}
+
 const errors = [];
 const files = walk(srcDir);
 
-// 1. Structural & anti-AI-UI hygiene checks
+// 1. Structural, i18n hygiene & anti-AI-UI checks
 for (const f of files) {
   const rel = path.relative(srcDir, f).replace(/\\/g, '/');
   const text = fs.readFileSync(f, 'utf8');
@@ -77,39 +197,44 @@ for (const f of files) {
     if (/['"]G1 AUTO['"]|['"]G2 REMIND['"]|Mon \/ T2/.test(text)) {
       errors.push(`${rel}: hardcoded untranslated job badge or weekday label`);
     }
+    checkComponentHardcodedLabels(f, rel, text, errors);
   }
 }
 
-// 2. Verify VI / EN i18n key parity across every section
-function extractKeys(filePath) {
-  const content = fs.readFileSync(filePath, 'utf8');
-  const sectionMatches = [...content.matchAll(/^\s{2}([a-zA-Z0-9_]+):\s*\{([\s\S]*?)^\s{2}\},?/gm)];
-  const keys = new Set();
-  for (const m of sectionMatches) {
-    const sec = m[1];
-    for (const km of m[2].matchAll(/^\s{4}([a-zA-Z0-9_]+):/gm)) {
-      keys.add(`${sec}.${km[1]}`);
+// 2. Verify 100% VI / EN i18n key parity across every section & nesting level
+const viEntries = extractI18nEntries(path.join(srcDir, 'i18n/vi.ts'), 'vi');
+const enEntries = extractI18nEntries(path.join(srcDir, 'i18n/en.ts'), 'en');
+for (const [k, v] of viEntries) {
+  if (!enEntries.has(k)) {
+    errors.push(`i18n/en.ts missing key: ${k}`);
+  } else {
+    const ev = enEntries.get(k);
+    if (ev.kind !== v.kind) {
+      errors.push(`i18n type mismatch for key ${k}: vi=${v.kind}, en=${ev.kind}`);
+    }
+    if (v.kind === 'string' && v.value.trim().length === 0) {
+      errors.push(`i18n/vi.ts empty string for key: ${k}`);
+    }
+    if (ev.kind === 'string' && ev.value.trim().length === 0) {
+      errors.push(`i18n/en.ts empty string for key: ${k}`);
     }
   }
-  return keys;
 }
-
-const viKeys = extractKeys(path.join(srcDir, 'i18n/vi.ts'));
-const enKeys = extractKeys(path.join(srcDir, 'i18n/en.ts'));
-for (const k of viKeys) {
-  if (!enKeys.has(k)) errors.push(`i18n/en.ts missing key: ${k}`);
+for (const k of enEntries.keys()) {
+  if (!viEntries.has(k)) {
+    errors.push(`i18n/vi.ts missing key: ${k}`);
+  }
 }
-for (const k of enKeys) {
-  if (!viKeys.has(k)) errors.push(`i18n/vi.ts missing key: ${k}`);
-}
-if (viKeys.size === 0) {
+if (viEntries.size === 0) {
   errors.push('i18n key extraction returned 0 keys');
 }
 
-// 3. Verify state-separated count logic & zero polling timer in seasonal engine
+// 3. Verify v0.2.0 Smart Work Queue helpers, state-separated count logic & zero polling timer in seasonal engine
 const formatText = fs.readFileSync(path.join(srcDir, 'lib/format.ts'), 'utf8');
-if (!formatText.includes('computeStrictCounts')) {
-  errors.push('lib/format.ts missing computeStrictCounts helper');
+for (const fnName of ['computeStrictCounts', 'daysUntilDate', 'formatCountdown', 'selectWorkQueue']) {
+  if (!formatText.includes(fnName)) {
+    errors.push(`lib/format.ts missing required v0.2.0 helper: ${fnName}`);
+  }
 }
 const seasonalSrc = fs.readFileSync(path.join(srcDir, 'lib/seasonal.ts'), 'utf8');
 if (/\b(setInterval|setTimeout)\b/.test(seasonalSrc)) {
@@ -179,7 +304,7 @@ if (themes.ins) {
   }
 }
 
-// Verify all 9 seasonal holidays x 3 themes pill text contrast >= 4.5:1
+// Verify all 9 seasonal holidays x 3 themes = 27 seasonal pills contrast >= 4.5:1
 for (const theme of ['light', 'dark', 'ins']) {
   for (const h of ALL_HOLIDAYS) {
     const spec = getSeasonalSpec({
@@ -208,5 +333,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `CONTRACT CHECK PASSED (${files.length} files, ${viKeys.size} i18n keys, ${contrastChecks} WCAG AA checks; lowest=${minRatio.toFixed(2)}:1 [${minPair}])`
+  `CONTRACT CHECK PASSED (${files.length} files, ${viEntries.size} i18n keys, ${contrastChecks} WCAG AA checks; lowest=${minRatio.toFixed(2)}:1 [${minPair}])`
 );

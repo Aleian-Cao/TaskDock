@@ -1,4 +1,4 @@
-import type { JobSchedule, TodoItem } from '../types/api';
+import type { JobSchedule, Priority, TodoItem } from '../types/api';
 import type { Lang } from '../i18n';
 
 export function formatDuration(ms: number, lang: Lang): string {
@@ -52,6 +52,85 @@ export function computeStrictCounts(todos: TodoItem[], todayVn: string) {
     else dueToday += 1;
   }
   return { overdue, dueToday, upcoming, open };
+}
+
+function parseIsoDateUtcMs(isoDate: string): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return null;
+  return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+}
+
+export function daysUntilDate(isoDate: string, todayVn: string): number {
+  const targetMs = parseIsoDateUtcMs(isoDate);
+  const todayMs = parseIsoDateUtcMs(todayVn);
+  if (targetMs === null || todayMs === null) return 0;
+  return Math.round((targetMs - todayMs) / 86_400_000);
+}
+
+export function formatCountdown(days: number, lang: Lang): string {
+  if (days === 0) return lang === 'vi' ? 'Hôm nay' : 'Today';
+  if (days > 0) return lang === 'vi' ? `Còn ${days}n` : `${days}d left`;
+  const late = Math.abs(days);
+  return lang === 'vi' ? `Trễ ${late}n` : `${late}d late`;
+}
+
+export function formatCompactCountdown(days: number, lang: Lang): string {
+  if (days === 0) return lang === 'vi' ? 'Hôm nay' : 'Today';
+  if (days > 0) return lang === 'vi' ? `${days}n` : `${days}d`;
+  const late = Math.abs(days);
+  return lang === 'vi' ? `-${late}n` : `-${late}d`;
+}
+
+function priorityRank(p: Priority): number {
+  if (p === 'high') return 0;
+  if (p === 'normal') return 1;
+  return 2;
+}
+
+function compareWorkItems(a: TodoItem, b: TodoItem): number {
+  const da = a.due_date ?? '9999-12-31';
+  const db = b.due_date ?? '9999-12-31';
+  const byDate = da.localeCompare(db);
+  if (byDate !== 0) return byDate;
+  const byPrio = priorityRank(a.priority) - priorityRank(b.priority);
+  if (byPrio !== 0) return byPrio;
+  if (a.sort_order !== b.sort_order) return a.sort_order - b.sort_order;
+  return a.title.localeCompare(b.title);
+}
+
+export interface WorkQueueBuckets {
+  urgent: TodoItem[];
+  focusedToday: TodoItem[];
+  upcomingSoon7d: TodoItem[];
+}
+
+export function selectWorkQueue(todos: TodoItem[], todayVn: string): WorkQueueBuckets {
+  const urgent: TodoItem[] = [];
+  const focusedToday: TodoItem[] = [];
+  const upcomingSoon7d: TodoItem[] = [];
+
+  for (const item of todos) {
+    if (item.deleted_at_utc || item.status !== 'open') continue;
+    if (item.due_date !== null && item.due_date <= todayVn) {
+      urgent.push(item);
+      continue;
+    }
+    if (item.focus_date !== null && item.focus_date <= todayVn) {
+      focusedToday.push(item);
+      continue;
+    }
+    const dueWithin7d =
+      item.due_date !== null && daysUntilDate(item.due_date, todayVn) <= 7;
+    if (dueWithin7d || item.priority === 'high') {
+      upcomingSoon7d.push(item);
+    }
+  }
+
+  urgent.sort(compareWorkItems);
+  focusedToday.sort(compareWorkItems);
+  upcomingSoon7d.sort(compareWorkItems);
+
+  return { urgent, focusedToday, upcomingSoon7d };
 }
 
 export function formatShortDue(isoDate: string): string {

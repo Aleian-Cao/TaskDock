@@ -282,8 +282,14 @@ pub fn render_todo_markdown(db: &Database) -> Result<String, String> {
     md.push_str("# TaskDock — TODO LIVE\n\n");
     md.push_str(&format!("> Auto-generated mirror (read-only) · Last updated: `{today_vn}`\n\n"));
     md.push_str(&format!(
-        "**Summary:** Overdue `{}` · Today `{}` · Upcoming `{}` · Done today `{}` · Missed jobs `{}`\n\n",
-        counts.overdue, counts.due_today, counts.upcoming, counts.done_today, counts.missed_jobs
+        "**Summary:** Overdue `{}` · Today `{}` · Focus `{}` · Due 7d `{}` · Upcoming `{}` · Done today `{}` · Missed jobs `{}`\n\n",
+        counts.overdue,
+        counts.due_today,
+        counts.focused_today,
+        counts.due_soon_7d,
+        counts.upcoming,
+        counts.done_today,
+        counts.missed_jobs
     ));
 
     for c in &clusters {
@@ -309,6 +315,16 @@ pub fn render_todo_markdown(db: &Database) -> Result<String, String> {
         }
         for t in items {
             let check = if t.status == TodoStatus::Done { "x" } else { " " };
+            let focus = if t
+                .focus_date
+                .as_deref()
+                .map(|d| !d.trim().is_empty())
+                .unwrap_or(false)
+            {
+                " `[Focus]`"
+            } else {
+                ""
+            };
             let pri = if t.priority == Priority::High {
                 " `[HIGH]`"
             } else {
@@ -319,7 +335,7 @@ pub fn render_todo_markdown(db: &Database) -> Result<String, String> {
                 .as_deref()
                 .map(|d| format!(" · due `{d}`"))
                 .unwrap_or_default();
-            md.push_str(&format!("- [{check}] {}{pri}{due}\n", t.title));
+            md.push_str(&format!("- [{check}] {}{focus}{pri}{due}\n", t.title));
             if !t.notes.trim().is_empty() {
                 md.push_str(&format!("  - {}\n", t.notes.trim().replace('\n', " ")));
             }

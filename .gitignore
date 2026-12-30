@@ -15,6 +15,10 @@
 *.key
 local-vars.json
 app-config.json
+.githooks/private_terms.local.txt
+dist-release/
+__pycache__/
+*.pyc
 .DS_Store
 Thumbs.db
 

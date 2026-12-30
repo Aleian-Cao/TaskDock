@@ -14,11 +14,12 @@ use taskdock_core::config::{
     db_path, load_app_config, load_local_vars, save_app_config, save_local_vars,
 };
 use taskdock_core::db::Database;
-use taskdock_core::mirror::export_all;
+use taskdock_core::mirror::{export_all, import_all_lww};
 use taskdock_core::models::{
-    now_utc_iso, slugify, AppConfig, Cluster, DashboardCounts, JobDef, JobKind, JobNextInfo,
-    LocalVars, Priority, RiskTier, RunRecord, RunStatus, RunTrigger, TodoItem, TodoStatus,
-    UndoEntry,
+    decode_sync_join_code, encode_sync_join_code, now_utc_iso, slugify, validate_safe_remote_url,
+    AppConfig, Cluster, DashboardCounts, JobDef, JobKind, JobNextInfo, LocalVars, Priority,
+    RiskTier, RunRecord, RunStatus, RunTrigger, SyncDiagnostics, SyncJoinInfo, TodoItem,
+    TodoStatus, UndoEntry,
 };
 use taskdock_core::presets::{neutral_demo_clusters, neutral_demo_jobs};
 use taskdock_core::runner::{resolve_vars, run_zero_llm_job};
@@ -26,8 +27,11 @@ use taskdock_core::scheduler::{
     format_dual_time_local, is_host_allowed, missed_slots_between, next_occurrence_after,
     tomorrow_morning_vn_utc, vn_today_str,
 };
-use taskdock_core::sync::git_sync::{get_origin_url, set_origin_url, GitSyncProvider};
-use taskdock_core::sync::{SyncProvider, SyncReport};
+use taskdock_core::sync::git_sync::{
+    clone_private_hub, current_branch, get_origin_url, inspect_sync_diagnostics, set_origin_url,
+    GitSyncProvider,
+};
+use taskdock_core::sync::{SyncProvider, SyncReport, SyncStatusCode};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
@@ -68,6 +72,7 @@ pub struct Snapshot {
     pub today_vn: String,
     pub shortcut_warning: Option<String>,
     pub data_dir_valid: bool,
+    pub sync_diagnostics: SyncDiagnostics,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -147,11 +152,11 @@ fn build_snapshot(state: &AppState) -> Result<Snapshot, String> {
     let (now_vn, now_local) = format_dual_time_local(now);
     let today_vn = vn_today_str(now);
     let data_dir = data_dir_opt(&cfg);
-    let data_dir_valid = data_dir
-        .as_deref()
-        .map(|p| p.is_dir() && p.join(".git").exists())
-        .unwrap_or(false);
-    let remote_url = data_dir.as_deref().and_then(get_origin_url);
+    let local_vars = load_local_vars(
+        data_dir.as_deref(),
+        &cfg.machine_role,
+        &cfg.machine_name,
+    );
     let last_sync = state.last_sync.lock().ok().and_then(|g| g.clone());
     let shortcut_warning = state.shortcut_warning.lock().ok().and_then(|g| g.clone());
     let active_run_ids: Vec<String> = state
@@ -160,13 +165,20 @@ fn build_snapshot(state: &AppState) -> Result<Snapshot, String> {
         .map(|m| m.keys().cloned().collect())
         .unwrap_or_default();
 
-    let db = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
-    let counts = db.compute_counts(now)?;
-    let clusters = db.list_clusters(false)?;
-    let todos = db.list_todos(false)?;
-    let jobs = db.list_jobs(false)?;
-    let runs = db.list_runs(80)?;
-    let missed_runs = db.list_missed_runs()?;
+    let (counts, clusters, todos, jobs, runs, missed_runs) = {
+        let db = state.db.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        (
+            db.compute_counts(now)?,
+            db.list_clusters(false)?,
+            db.list_todos(false)?,
+            db.list_jobs(false)?,
+            db.list_runs(80)?,
+            db.list_missed_runs()?,
+        )
+    };
+    let sync_diagnostics = inspect_sync_diagnostics(data_dir.as_deref(), &local_vars, &jobs);
+    let data_dir_valid = sync_diagnostics.data_dir_valid;
+    let remote_url = sync_diagnostics.remote_url.clone();
     let missed_by_job: HashMap<String, String> = missed_runs
         .iter()
         .filter_map(|r| r.slot_key.clone().map(|k| (r.job_id.clone(), k)))
@@ -210,6 +222,7 @@ fn build_snapshot(state: &AppState) -> Result<Snapshot, String> {
         today_vn,
         shortcut_warning,
         data_dir_valid,
+        sync_diagnostics,
     })
 }
 
@@ -376,6 +389,7 @@ fn create_todo_from_job(db: &Database, job: &JobDef, host: &str, due_date: &str)
         status: TodoStatus::Open,
         due_date: Some(due_date.to_string()),
         due_time_vn: None,
+        focus_date: None,
         source_job_id: Some(job.id.clone()),
         sort_order: 0,
         created_at_utc: now.clone(),
@@ -829,6 +843,7 @@ fn start_background_scheduler(app: AppHandle) {
             }
         }
         evaluate_scheduler_tick(&app, true);
+        let mut last_pull_at = Instant::now();
 
         loop {
             thread::sleep(Duration::from_secs(15));
@@ -875,7 +890,37 @@ fn start_background_scheduler(app: AppHandle) {
                             }
                             emit_refresh(&app);
                         }
+                        last_pull_at = Instant::now();
                     }
+                }
+            }
+
+            // Periodic 10-minute (600s) background pull when no local dirty push is pending.
+            if last_pull_at.elapsed() >= Duration::from_secs(600) {
+                let has_pending_dirty = state
+                    .sync_dirty_at
+                    .lock()
+                    .map(|g| g.is_some())
+                    .unwrap_or(false);
+                if !has_pending_dirty {
+                    let cfg = state.config.lock().map(|c| c.clone()).unwrap_or_default();
+                    if let Some(dir) = data_dir_opt(&cfg) {
+                        if dir.is_dir() && dir.join(".git").exists() && get_origin_url(&dir).is_some()
+                        {
+                            let rep = state
+                                .db
+                                .lock()
+                                .ok()
+                                .map(|db| GitSyncProvider.pull_and_import(&db, &dir));
+                            if let Some(r) = rep {
+                                if let Ok(mut ls) = state.last_sync.lock() {
+                                    *ls = Some(r);
+                                }
+                                emit_refresh(&app);
+                            }
+                        }
+                    }
+                    last_pull_at = Instant::now();
                 }
             }
         }
@@ -1184,10 +1229,14 @@ fn create_or_update_todo(app: AppHandle, state: State<'_, AppState>, input: Todo
             status: existing.as_ref().map(|e| e.status).unwrap_or(TodoStatus::Open),
             due_date: input.due_date.filter(|s| !s.trim().is_empty()),
             due_time_vn: input.due_time_vn.filter(|s| !s.trim().is_empty()),
-            source_job_id: existing.and_then(|e| e.source_job_id),
-            sort_order: 0,
-            created_at_utc: now.clone(),
-            completed_at_utc: None,
+            focus_date: existing.as_ref().and_then(|e| e.focus_date.clone()),
+            source_job_id: existing.as_ref().and_then(|e| e.source_job_id.clone()),
+            sort_order: existing.as_ref().map(|e| e.sort_order).unwrap_or(0),
+            created_at_utc: existing
+                .as_ref()
+                .map(|e| e.created_at_utc.clone())
+                .unwrap_or_else(|| now.clone()),
+            completed_at_utc: existing.as_ref().and_then(|e| e.completed_at_utc.clone()),
             updated_at_utc: now,
             updated_by_host: host,
             deleted_at_utc: None,
@@ -1206,6 +1255,28 @@ fn set_todo_status(app: AppHandle, state: State<'_, AppState>, todo_id: String, 
     let undo = {
         let db = state.db.lock().map_err(|_| "DB lock".to_string())?;
         let (_, undo) = db.set_todo_status_with_undo(&todo_id, TodoStatus::from_str_lossy(&status), &host)?;
+        undo
+    };
+    mark_dirty_and_export(&state);
+    emit_refresh(&app);
+    Ok(undo)
+}
+
+#[tauri::command]
+fn set_todo_focus(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    todo_id: String,
+    focus_date: Option<String>,
+) -> Result<UndoEntry, String> {
+    let host = state
+        .config
+        .lock()
+        .map(|c| c.machine_name.clone())
+        .unwrap_or_else(|_| "local".into());
+    let undo = {
+        let db = state.db.lock().map_err(|_| "DB lock".to_string())?;
+        let (_, undo) = db.set_todo_focus_with_undo(&todo_id, focus_date.as_deref(), &host)?;
         undo
     };
     mark_dirty_and_export(&state);
@@ -1456,6 +1527,157 @@ fn set_remote_url(app: AppHandle, state: State<'_, AppState>, url: String) -> Re
 }
 
 #[tauri::command]
+fn get_sync_join_code(state: State<'_, AppState>) -> Result<SyncJoinInfo, String> {
+    let cfg = state.config.lock().map(|c| c.clone()).unwrap_or_default();
+    let Some(dir) = data_dir_opt(&cfg) else {
+        return Err("Configure Private Hub folder first.".into());
+    };
+    if !dir.is_dir() || !dir.join(".git").exists() {
+        return Err("Private Hub folder is not a valid Git repository.".into());
+    }
+    let Some(remote_url) = get_origin_url(&dir) else {
+        return Err("Attach a GitHub Private Repo URL first to generate a Sync Join Code.".into());
+    };
+    let branch = current_branch(&dir);
+    let suggested_role = if cfg.machine_role.eq_ignore_ascii_case("work-pc") {
+        "personal-pc".to_string()
+    } else {
+        "work-pc".to_string()
+    };
+    let code = encode_sync_join_code(&remote_url, &branch, &suggested_role)?;
+    Ok(SyncJoinInfo {
+        code,
+        remote_url,
+        branch,
+        suggested_role,
+    })
+}
+
+#[tauri::command]
+fn parse_sync_join_code(code: String) -> Result<SyncJoinInfo, String> {
+    decode_sync_join_code(&code)
+}
+
+#[tauri::command]
+async fn clone_and_connect_hub(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    code_or_url: String,
+    target_dir: String,
+    machine_role: String,
+    machine_name: String,
+) -> Result<SyncReport, String> {
+    let raw_input = code_or_url.trim().to_string();
+    if raw_input.is_empty() {
+        return Err("Sync Join Code or Private Hub URL cannot be empty.".into());
+    }
+    let target_trimmed = target_dir.trim().to_string();
+    if target_trimmed.is_empty() {
+        return Err("Target folder path cannot be empty.".into());
+    }
+
+    let (remote_url, branch, default_role) = if raw_input.starts_with("TD1:") {
+        let info = decode_sync_join_code(&raw_input)?;
+        (info.remote_url, Some(info.branch), info.suggested_role)
+    } else {
+        let clean = validate_safe_remote_url(&raw_input)?;
+        (clean, None, "personal-pc".to_string())
+    };
+
+    let current_cfg = state.config.lock().map(|c| c.clone()).unwrap_or_default();
+    let final_role = if machine_role.trim().is_empty() {
+        default_role
+    } else {
+        machine_role.trim().to_string()
+    };
+    let final_name = if machine_name.trim().is_empty() {
+        current_cfg.machine_name.clone()
+    } else {
+        machine_name.trim().to_string()
+    };
+
+    let url_for_clone = remote_url.clone();
+    let target_for_clone = PathBuf::from(&target_trimmed);
+    let role_for_clone = final_role.clone();
+    let name_for_clone = final_name.clone();
+
+    let cloned_dir = tauri::async_runtime::spawn_blocking(move || {
+        clone_private_hub(
+            &url_for_clone,
+            &target_for_clone,
+            branch.as_deref(),
+            &role_for_clone,
+            &name_for_clone,
+        )
+    })
+    .await
+    .map_err(|e| format!("Clone task panicked: {e}"))??;
+
+    // Persist updated config now that clone succeeded cleanly.
+    {
+        let mut cfg = state.config.lock().map_err(|_| "Config lock".to_string())?;
+        cfg.data_dir = Some(cloned_dir.clone());
+        cfg.machine_role = final_role;
+        cfg.machine_name = final_name;
+        save_app_config(&cfg)?;
+    }
+
+    let imp = {
+        let db = state.db.lock().map_err(|_| "DB lock".to_string())?;
+        import_all_lww(&db, Path::new(&cloned_dir))?
+    };
+
+    let rep = SyncReport {
+        provider: "git".to_string(),
+        status: SyncStatusCode::Synced,
+        message_vi: format!(
+            "Đã clone và kết nối Private Hub ({} cụm, {} việc, {} lịch tự động).",
+            imp.clusters_updated, imp.todos_updated, imp.jobs_updated
+        ),
+        message_en: format!(
+            "Cloned and connected Private Hub ({} cluster(s), {} todo(s), {} schedule(s)).",
+            imp.clusters_updated, imp.todos_updated, imp.jobs_updated
+        ),
+        detail: format!("Cloned {remote_url} -> {cloned_dir}"),
+        files_committed: 0,
+        imported_clusters: imp.clusters_updated,
+        imported_todos: imp.todos_updated,
+        imported_jobs: imp.jobs_updated,
+        imported_runs: imp.runs_added,
+        timestamp_utc: now_utc_iso(),
+    };
+
+    if let Ok(mut ls) = state.last_sync.lock() {
+        *ls = Some(rep.clone());
+    }
+    if let Ok(mut dirty) = state.sync_dirty_at.lock() {
+        *dirty = None;
+    }
+    emit_refresh(&app);
+    Ok(rep)
+}
+
+#[tauri::command]
+fn get_sync_diagnostics(state: State<'_, AppState>) -> Result<SyncDiagnostics, String> {
+    let cfg = state.config.lock().map(|c| c.clone()).unwrap_or_default();
+    let data_dir = data_dir_opt(&cfg);
+    let local_vars = load_local_vars(
+        data_dir.as_deref(),
+        &cfg.machine_role,
+        &cfg.machine_name,
+    );
+    let jobs = {
+        let db = state.db.lock().map_err(|_| "DB lock".to_string())?;
+        db.list_jobs(false)?
+    };
+    Ok(inspect_sync_diagnostics(
+        data_dir.as_deref(),
+        &local_vars,
+        &jobs,
+    ))
+}
+
+#[tauri::command]
 fn get_local_vars(state: State<'_, AppState>) -> Result<LocalVars, String> {
     let cfg = state.config.lock().map(|c| c.clone()).unwrap_or_default();
     Ok(load_local_vars(
@@ -1683,6 +1905,7 @@ pub fn run() {
             delete_cluster,
             create_or_update_todo,
             set_todo_status,
+            set_todo_focus,
             defer_todo,
             delete_todo,
             undo_last,
@@ -1697,6 +1920,10 @@ pub fn run() {
             snooze_job,
             sync_now,
             set_remote_url,
+            get_sync_join_code,
+            parse_sync_join_code,
+            clone_and_connect_hub,
+            get_sync_diagnostics,
             get_local_vars,
             save_local_vars_cmd,
             open_local_path,

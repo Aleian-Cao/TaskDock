@@ -175,6 +175,7 @@ fn main() {
                 status: TodoStatus::Open,
                 due_date: due.clone(),
                 due_time_vn: None,
+                focus_date: None,
                 source_job_id: None,
                 sort_order: 0,
                 created_at_utc: now.clone(),

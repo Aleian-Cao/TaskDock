@@ -2,7 +2,7 @@ use crate::models::{
     now_utc_iso, parse_utc, Cluster, DashboardCounts, JobDef, Priority, RunRecord, RunStatus,
     RunTrigger, TodoItem, TodoStatus, UndoEntry,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use chrono_tz::Asia::Ho_Chi_Minh;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -66,6 +66,7 @@ impl Database {
                     status TEXT NOT NULL DEFAULT 'open',
                     due_date TEXT,
                     due_time_vn TEXT,
+                    focus_date TEXT,
                     source_job_id TEXT,
                     sort_order INTEGER NOT NULL DEFAULT 0,
                     created_at_utc TEXT NOT NULL,
@@ -123,7 +124,32 @@ impl Database {
                 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at_utc DESC);
                 CREATE INDEX IF NOT EXISTS idx_runs_job_slot ON runs(job_id, slot_key);",
             )
-            .map_err(|e| format!("SQLite migration failed: {e}"))
+            .map_err(|e| format!("SQLite migration failed: {e}"))?;
+
+        // Idempotent v0.2.0 migration: add focus_date column to existing v0.1.0 databases.
+        let has_focus_date = {
+            let mut stmt = self
+                .conn
+                .prepare("PRAGMA table_info(todos)")
+                .map_err(|e| format!("SQLite table_info(todos) failed: {e}"))?;
+            let cols = stmt
+                .query_map([], |r| r.get::<_, String>(1))
+                .map_err(|e| format!("SQLite table_info query failed: {e}"))?;
+            let mut found = false;
+            for col in cols {
+                if col.map_err(|e| e.to_string())? == "focus_date" {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if !has_focus_date {
+            self.conn
+                .execute("ALTER TABLE todos ADD COLUMN focus_date TEXT", [])
+                .map_err(|e| format!("SQLite migration add focus_date failed: {e}"))?;
+        }
+        Ok(())
     }
 
     pub fn get_meta(&self, key: &str) -> Result<Option<String>, String> {
@@ -242,11 +268,11 @@ impl Database {
 
     pub fn list_todos(&self, include_deleted: bool) -> Result<Vec<TodoItem>, String> {
         let sql = if include_deleted {
-            "SELECT id, cluster_id, title, notes, priority, status, due_date, due_time_vn, source_job_id,
+            "SELECT id, cluster_id, title, notes, priority, status, due_date, due_time_vn, focus_date, source_job_id,
                     sort_order, created_at_utc, completed_at_utc, updated_at_utc, updated_by_host, deleted_at_utc
              FROM todos ORDER BY sort_order ASC, created_at_utc ASC"
         } else {
-            "SELECT id, cluster_id, title, notes, priority, status, due_date, due_time_vn, source_job_id,
+            "SELECT id, cluster_id, title, notes, priority, status, due_date, due_time_vn, focus_date, source_job_id,
                     sort_order, created_at_utc, completed_at_utc, updated_at_utc, updated_by_host, deleted_at_utc
              FROM todos WHERE deleted_at_utc IS NULL ORDER BY sort_order ASC, created_at_utc ASC"
         };
@@ -260,7 +286,7 @@ impl Database {
     pub fn get_todo(&self, id: &str) -> Result<Option<TodoItem>, String> {
         self.conn
             .query_row(
-                "SELECT id, cluster_id, title, notes, priority, status, due_date, due_time_vn, source_job_id,
+                "SELECT id, cluster_id, title, notes, priority, status, due_date, due_time_vn, focus_date, source_job_id,
                         sort_order, created_at_utc, completed_at_utc, updated_at_utc, updated_by_host, deleted_at_utc
                  FROM todos WHERE id = ?1",
                 [id],
@@ -273,9 +299,9 @@ impl Database {
     pub fn upsert_todo(&self, t: &TodoItem) -> Result<(), String> {
         self.conn
             .execute(
-                "INSERT INTO todos(id, cluster_id, title, notes, priority, status, due_date, due_time_vn, source_job_id,
+                "INSERT INTO todos(id, cluster_id, title, notes, priority, status, due_date, due_time_vn, focus_date, source_job_id,
                                    sort_order, created_at_utc, completed_at_utc, updated_at_utc, updated_by_host, deleted_at_utc)
-                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                  ON CONFLICT(id) DO UPDATE SET
                    cluster_id = excluded.cluster_id,
                    title = excluded.title,
@@ -284,6 +310,7 @@ impl Database {
                    status = excluded.status,
                    due_date = excluded.due_date,
                    due_time_vn = excluded.due_time_vn,
+                   focus_date = excluded.focus_date,
                    source_job_id = excluded.source_job_id,
                    sort_order = excluded.sort_order,
                    created_at_utc = excluded.created_at_utc,
@@ -300,6 +327,7 @@ impl Database {
                     t.status.as_str(),
                     t.due_date,
                     t.due_time_vn,
+                    t.focus_date,
                     t.source_job_id,
                     t.sort_order,
                     t.created_at_utc,
@@ -465,6 +493,40 @@ impl Database {
             ),
         };
         let undo = self.record_undo("todo", &item.id, "status", &prev_json, &label_vi, &label_en)?;
+        Ok((item, undo))
+    }
+
+    pub fn set_todo_focus_with_undo(
+        &self,
+        todo_id: &str,
+        focus_date: Option<&str>,
+        host: &str,
+    ) -> Result<(TodoItem, UndoEntry), String> {
+        let Some(mut item) = self.get_todo(todo_id)? else {
+            return Err(format!("Todo not found: {todo_id}"));
+        };
+        let prev_json = serde_json::to_string(&item).map_err(|e| e.to_string())?;
+        let normalized = focus_date
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string);
+        item.focus_date = normalized.clone();
+        item.updated_at_utc = now_utc_iso();
+        item.updated_by_host = host.to_string();
+        self.upsert_todo(&item)?;
+
+        let (label_vi, label_en) = if normalized.is_some() {
+            (
+                format!("Đã ghim làm hôm nay: {}", item.title),
+                format!("Pinned for today: {}", item.title),
+            )
+        } else {
+            (
+                format!("Đã bỏ ghim hôm nay: {}", item.title),
+                format!("Unpinned from today: {}", item.title),
+            )
+        };
+        let undo = self.record_undo("todo", &item.id, "focus", &prev_json, &label_vi, &label_en)?;
         Ok((item, undo))
     }
 
@@ -681,11 +743,15 @@ impl Database {
     }
 
     pub fn compute_counts(&self, now_utc: DateTime<Utc>) -> Result<DashboardCounts, String> {
-        let today_vn = now_utc.with_timezone(&Ho_Chi_Minh).format("%Y-%m-%d").to_string();
+        let now_vn = now_utc.with_timezone(&Ho_Chi_Minh);
+        let today_vn = now_vn.format("%Y-%m-%d").to_string();
+        let plus_7d_vn = (now_vn + Duration::days(7)).format("%Y-%m-%d").to_string();
         let todos = self.list_todos(false)?;
         let mut overdue = 0usize;
         let mut due_today = 0usize;
         let mut upcoming = 0usize;
+        let mut focused_today = 0usize;
+        let mut due_soon_7d = 0usize;
         let mut done_today = 0usize;
         let mut total_open = 0usize;
 
@@ -700,9 +766,17 @@ impl Database {
                             due_today += 1;
                         } else {
                             upcoming += 1;
+                            if due <= plus_7d_vn.as_str() {
+                                due_soon_7d += 1;
+                            }
                         }
                     } else {
                         upcoming += 1;
+                    }
+                    if let Some(focus) = t.focus_date.as_deref() {
+                        if !focus.is_empty() && focus <= today_vn.as_str() {
+                            focused_today += 1;
+                        }
                     }
                 }
                 TodoStatus::Done => {
@@ -747,6 +821,8 @@ impl Database {
             overdue,
             due_today,
             upcoming,
+            focused_today,
+            due_soon_7d,
             done_today,
             total_open,
             missed_jobs,
@@ -777,13 +853,14 @@ fn map_todo_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<TodoItem> {
         status: TodoStatus::from_str_lossy(&r.get::<_, String>(5)?),
         due_date: r.get(6)?,
         due_time_vn: r.get(7)?,
-        source_job_id: r.get(8)?,
-        sort_order: r.get(9)?,
-        created_at_utc: r.get(10)?,
-        completed_at_utc: r.get(11)?,
-        updated_at_utc: r.get(12)?,
-        updated_by_host: r.get(13)?,
-        deleted_at_utc: r.get(14)?,
+        focus_date: r.get(8)?,
+        source_job_id: r.get(9)?,
+        sort_order: r.get(10)?,
+        created_at_utc: r.get(11)?,
+        completed_at_utc: r.get(12)?,
+        updated_at_utc: r.get(13)?,
+        updated_by_host: r.get(14)?,
+        deleted_at_utc: r.get(15)?,
     })
 }
 

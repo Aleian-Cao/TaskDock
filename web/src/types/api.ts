@@ -44,6 +44,7 @@ export interface TodoItem {
   status: TodoStatus;
   due_date: string | null;
   due_time_vn: string | null;
+  focus_date: string | null;
   source_job_id: string | null;
   sort_order: number;
   created_at_utc: string;
@@ -133,6 +134,8 @@ export interface UndoEntry {
 export interface DashboardCounts {
   overdue: number;
   due_today: number;
+  focused_today: number;
+  due_soon_7d: number;
   upcoming: number;
   done_today: number;
   total_open: number;
@@ -181,6 +184,25 @@ export interface SyncReport {
   timestamp_utc: string;
 }
 
+export interface SyncDiagnostics {
+  data_dir_valid: boolean;
+  has_git_dir: boolean;
+  has_remote: boolean;
+  has_upstream: boolean;
+  branch: string;
+  remote_url: string | null;
+  git_available: boolean;
+  gh_available: boolean;
+  missing_local_vars: string[];
+}
+
+export interface SyncJoinInfo {
+  code: string;
+  remoteUrl: string;
+  branch: string;
+  suggestedRole: string;
+}
+
 export interface Snapshot {
   counts: DashboardCounts;
   clusters: Cluster[];
@@ -193,6 +215,7 @@ export interface Snapshot {
   config: AppConfig;
   remoteUrl: string | null;
   lastSync: SyncReport | null;
+  syncDiagnostics: SyncDiagnostics;
   nowVn: string;
   nowLocal: string;
   todayVn: string;
