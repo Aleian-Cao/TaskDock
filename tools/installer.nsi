@@ -2,7 +2,7 @@
 ; Compatible with $LOCALAPPDATA\tauri\NSIS\makensis.exe and standard NSIS v3.
 ;
 ; Build example:
-;   makensis /V2 -DAPP_VERSION=0.2.0 -DOUT_FILE="..\dist-release\v0.2.0\TaskDock_0.2.0_x64-setup.exe" installer.nsi
+;   makensis /V2 -DAPP_VERSION=0.3.0 -DOUT_FILE="..\dist-release\v0.3.0\TaskDock_0.3.0_x64-setup.exe" installer.nsi
 
 Unicode True
 SetCompressor /SOLID lzma
@@ -15,7 +15,7 @@ SetCompressor /SOLID lzma
 ; Build-time defines (can be overridden via -D flags)
 ; ---------------------------------------------------------------------------
 !ifndef APP_VERSION
-  !define APP_VERSION "0.2.0"
+  !define APP_VERSION "0.3.0"
 !endif
 
 !ifndef REPO_ROOT

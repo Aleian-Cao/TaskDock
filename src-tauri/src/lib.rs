@@ -10,16 +10,28 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+use taskdock_core::ai_intake::{check_ai_health, extract_tasks_with_ai, validate_ai_endpoint};
 use taskdock_core::config::{
-    db_path, load_app_config, load_local_vars, save_app_config, save_local_vars,
+    db_path, load_app_config, load_local_vars, local_api_discovery_path, save_app_config,
+    save_local_vars,
 };
 use taskdock_core::db::Database;
+use taskdock_core::dpapi::{
+    clear_ai_api_key as dpapi_clear_ai_api_key, has_ai_api_key, load_ai_api_key,
+    save_ai_api_key as dpapi_save_ai_api_key,
+};
+use taskdock_core::local_api::{
+    mark_discovery_stopped, offline_local_api_info, rotate_discovery_token_offline,
+    start_local_api_server, LocalApiContext, LocalApiHandle,
+};
 use taskdock_core::mirror::{export_all, import_all_lww};
 use taskdock_core::models::{
-    decode_sync_join_code, encode_sync_join_code, now_utc_iso, slugify, validate_safe_remote_url,
-    AppConfig, Cluster, DashboardCounts, JobDef, JobKind, JobNextInfo, LocalVars, Priority,
-    RiskTier, RunRecord, RunStatus, RunTrigger, SyncDiagnostics, SyncJoinInfo, TodoItem,
-    TodoStatus, UndoEntry,
+    decode_ai_profile_code, decode_sync_join_code, encode_ai_profile_code, encode_sync_join_code,
+    now_utc_iso, slugify, validate_safe_remote_url, AiConfig, AiHealthReport, AiProfileInfo,
+    AppConfig, Cluster, CommitIntakeItem, CommitIntakeResult, DashboardCounts, IntakeInput,
+    IntakeResult, JobDef, JobKind, JobNextInfo, LocalApiInfo, LocalVars, Priority, RiskTier,
+    RunRecord, RunStatus, RunTrigger, SyncDiagnostics, SyncJoinInfo, TodoItem, TodoStatus,
+    UndoEntry, DEFAULT_AI_MODEL,
 };
 use taskdock_core::presets::{neutral_demo_clusters, neutral_demo_jobs};
 use taskdock_core::runner::{resolve_vars, run_zero_llm_job};
@@ -73,6 +85,13 @@ pub struct Snapshot {
     pub shortcut_warning: Option<String>,
     pub data_dir_valid: bool,
     pub sync_diagnostics: SyncDiagnostics,
+    pub ai_configured: bool,
+    pub ai_has_api_key: bool,
+    pub ai_private_only: bool,
+    pub ai_profile_name: String,
+    pub local_api_port: Option<u16>,
+    pub local_api_base_url: Option<String>,
+    pub local_api_discovery_path: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -108,6 +127,7 @@ pub struct ClusterInput {
 pub struct AppState {
     db: Arc<Mutex<Database>>,
     config: Arc<Mutex<AppConfig>>,
+    local_api: Arc<Mutex<Option<LocalApiHandle>>>,
     active_runs: Arc<Mutex<HashMap<String, Arc<AtomicBool>>>>,
     running_job_meta: Arc<Mutex<HashMap<String, String>>>,
     sync_dirty_at: Arc<Mutex<Option<Instant>>>,
@@ -144,6 +164,67 @@ fn mark_dirty_and_export(state: &AppState) {
 
 fn emit_refresh(app: &AppHandle) {
     let _ = app.emit("taskdock-changed", ());
+}
+
+fn stop_local_api(state: &AppState) {
+    if let Ok(mut guard) = state.local_api.lock() {
+        if let Some(handle) = guard.take() {
+            handle.stop();
+        }
+    }
+}
+
+fn sync_local_api_lifecycle(app: &AppHandle, enabled: bool, preferred_port: u16) {
+    let state = app.state::<AppState>();
+    let discovery_path = local_api_discovery_path();
+
+    // Always stop any prior instance cleanly before re-binding or disabling.
+    stop_local_api(&state);
+
+    if !enabled {
+        mark_discovery_stopped(&discovery_path, false);
+        return;
+    }
+
+    let app_for_mut = app.clone();
+    let on_mutation: Arc<dyn Fn() + Send + Sync> = Arc::new(move || {
+        let st = app_for_mut.state::<AppState>();
+        mark_dirty_and_export(&st);
+        emit_refresh(&app_for_mut);
+    });
+
+    let app_for_sync = app.clone();
+    let on_sync: Arc<dyn Fn(SyncReport) + Send + Sync> = Arc::new(move |report| {
+        let st = app_for_sync.state::<AppState>();
+        if let Ok(mut ls) = st.last_sync.lock() {
+            *ls = Some(report);
+        }
+        if let Ok(mut dirty) = st.sync_dirty_at.lock() {
+            *dirty = None;
+        }
+        emit_refresh(&app_for_sync);
+    });
+
+    let ctx = LocalApiContext {
+        db: Arc::clone(&state.db),
+        config: Arc::clone(&state.config),
+        preferred_port,
+        discovery_path: discovery_path.clone(),
+        on_mutation,
+        on_sync: Some(on_sync),
+        api_key_override: None,
+    };
+
+    match start_local_api_server(ctx) {
+        Ok(handle) => {
+            if let Ok(mut guard) = state.local_api.lock() {
+                *guard = Some(handle);
+            }
+        }
+        Err(_) => {
+            mark_discovery_stopped(&discovery_path, true);
+        }
+    }
 }
 
 fn build_snapshot(state: &AppState) -> Result<Snapshot, String> {
@@ -205,6 +286,26 @@ fn build_snapshot(state: &AppState) -> Result<Snapshot, String> {
         })
         .collect();
 
+    let ai_has_api_key = has_ai_api_key();
+    let ai_configured = ai_has_api_key && cfg.ai.has_endpoint();
+    let ai_private_only = cfg.ai.private_ai_only;
+    let ai_profile_name = cfg.ai.profile_name.clone();
+    let (local_api_port, local_api_base_url) = state
+        .local_api
+        .lock()
+        .ok()
+        .and_then(|guard| {
+            guard.as_ref().and_then(|h| {
+                if h.is_running() {
+                    Some((Some(h.port()), Some(h.base_url())))
+                } else {
+                    None
+                }
+            })
+        })
+        .unwrap_or((None, None));
+    let local_api_discovery_path = local_api_discovery_path().to_string_lossy().into_owned();
+
     Ok(Snapshot {
         counts,
         clusters,
@@ -223,6 +324,13 @@ fn build_snapshot(state: &AppState) -> Result<Snapshot, String> {
         shortcut_warning,
         data_dir_valid,
         sync_diagnostics,
+        ai_configured,
+        ai_has_api_key,
+        ai_private_only,
+        ai_profile_name,
+        local_api_port,
+        local_api_base_url,
+        local_api_discovery_path,
     })
 }
 
@@ -1023,6 +1131,7 @@ fn setup_tray(app: &AppHandle, initial_dock: &str) -> tauri::Result<()> {
             "quit" => {
                 let state = app.state::<AppState>();
                 state.quitting.store(true, Ordering::SeqCst);
+                stop_local_api(&state);
                 app.exit(0);
             }
             _ => {}
@@ -1101,8 +1210,18 @@ fn set_appearance(
 
 #[tauri::command]
 fn save_settings(app: AppHandle, state: State<'_, AppState>, config: AppConfig) -> Result<AppConfig, String> {
-    let old_autostart = state.config.lock().map(|c| c.autostart).unwrap_or(false);
-    let old_hotkey = state.config.lock().map(|c| c.hotkey.clone()).unwrap_or_default();
+    let (old_autostart, old_hotkey, old_api_enabled, old_api_port) = state
+        .config
+        .lock()
+        .map(|c| {
+            (
+                c.autostart,
+                c.hotkey.clone(),
+                c.local_api_enabled,
+                c.local_api_port,
+            )
+        })
+        .unwrap_or_else(|_| (false, String::new(), false, 0));
 
     if config.autostart != old_autostart {
         if config.autostart {
@@ -1132,6 +1251,9 @@ fn save_settings(app: AppHandle, state: State<'_, AppState>, config: AppConfig) 
     {
         let mut guard = state.config.lock().map_err(|_| "Config lock".to_string())?;
         *guard = config.clone();
+    }
+    if config.local_api_enabled != old_api_enabled || config.local_api_port != old_api_port {
+        sync_local_api_lifecycle(&app, config.local_api_enabled, config.local_api_port);
     }
     state.pill_manual_hidden.store(!config.pill_visible, Ordering::SeqCst);
     apply_dock_mode(&app, &config.dock_mode);
@@ -1783,8 +1905,346 @@ fn set_pill_visible(app: AppHandle, state: State<'_, AppState>, visible: bool) {
 }
 
 #[tauri::command]
+fn save_ai_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    mut ai_config: AiConfig,
+) -> Result<AppConfig, String> {
+    ai_config.profile_name = ai_config.profile_name.trim().to_string();
+    ai_config.lan_base_url = ai_config
+        .lan_base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim_end_matches('/').to_string());
+    ai_config.wan_base_url = ai_config
+        .wan_base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.trim_end_matches('/').to_string());
+
+    if let Some(ref lan) = ai_config.lan_base_url {
+        validate_ai_endpoint(lan, ai_config.private_ai_only)?;
+    }
+    if let Some(ref wan) = ai_config.wan_base_url {
+        validate_ai_endpoint(wan, ai_config.private_ai_only)?;
+    }
+
+    let model_trimmed = ai_config.model.trim();
+    ai_config.model = if model_trimmed.is_empty() {
+        DEFAULT_AI_MODEL.to_string()
+    } else {
+        model_trimmed.to_string()
+    };
+    ai_config.timeout_secs = ai_config.effective_timeout_secs();
+
+    let updated = {
+        let mut cfg = state.config.lock().map_err(|_| "Config lock".to_string())?;
+        cfg.ai = ai_config;
+        save_app_config(&cfg)?;
+        cfg.clone()
+    };
+    emit_refresh(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+fn save_ai_api_key(app: AppHandle, api_key: String) -> Result<bool, String> {
+    dpapi_save_ai_api_key(&api_key)?;
+    emit_refresh(&app);
+    Ok(true)
+}
+
+#[tauri::command]
+fn clear_ai_api_key(app: AppHandle) -> Result<bool, String> {
+    dpapi_clear_ai_api_key()?;
+    emit_refresh(&app);
+    Ok(true)
+}
+
+#[tauri::command]
+fn export_ai_profile_code(state: State<'_, AppState>) -> Result<AiProfileInfo, String> {
+    let ai_cfg = state
+        .config
+        .lock()
+        .map_err(|_| "Config lock".to_string())?
+        .ai
+        .clone();
+    encode_ai_profile_code(&ai_cfg)
+}
+
+#[tauri::command]
+fn parse_ai_profile_code(code: String) -> Result<AiProfileInfo, String> {
+    decode_ai_profile_code(&code)
+}
+
+#[tauri::command]
+async fn test_ai_connection(state: State<'_, AppState>) -> Result<AiHealthReport, String> {
+    let ai_cfg = state
+        .config
+        .lock()
+        .map_err(|_| "Config lock".to_string())?
+        .ai
+        .clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let key = load_ai_api_key();
+        check_ai_health(&ai_cfg, key.as_deref())
+    })
+    .await
+    .map_err(|e| format!("AI connection check task panicked: {e}"))
+}
+
+#[tauri::command]
+async fn run_ai_intake(
+    state: State<'_, AppState>,
+    input: IntakeInput,
+) -> Result<IntakeResult, String> {
+    let ai_cfg = state
+        .config
+        .lock()
+        .map_err(|_| "Config lock".to_string())?
+        .ai
+        .clone();
+    let (clusters, open_todos) = {
+        let db = state.db.lock().map_err(|_| "DB lock".to_string())?;
+        let clusters = db.list_clusters(false)?;
+        let open_todos: Vec<TodoItem> = db
+            .list_todos(false)?
+            .into_iter()
+            .filter(|t| t.status == TodoStatus::Open)
+            .collect();
+        (clusters, open_todos)
+    };
+    let today_vn = vn_today_str(Utc::now());
+
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(api_key) = load_ai_api_key() else {
+            return Err(
+                "AI API key is not configured. Save your personal API key in Settings -> Local AI first."
+                    .to_string(),
+            );
+        };
+        extract_tasks_with_ai(&ai_cfg, &api_key, &input, &clusters, &open_todos, &today_vn)
+    })
+    .await
+    .map_err(|e| format!("AI intake task panicked: {e}"))?
+}
+
+#[tauri::command]
+fn commit_intake_tasks(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    items: Vec<CommitIntakeItem>,
+) -> Result<CommitIntakeResult, String> {
+    if items.is_empty() {
+        return Ok(CommitIntakeResult {
+            created_count: 0,
+            created_clusters: 0,
+            last_undo: None,
+        });
+    }
+    let host = state
+        .config
+        .lock()
+        .map(|c| c.machine_name.clone())
+        .unwrap_or_else(|_| "local".into());
+    let today_vn = vn_today_str(Utc::now());
+    let now = now_utc_iso();
+
+    let (created_count, created_clusters, last_undo) = {
+        let db = state.db.lock().map_err(|_| "DB lock".to_string())?;
+        let mut existing_clusters = db.list_clusters(false)?;
+        let mut created_clusters = 0usize;
+        let mut created_count = 0usize;
+        let mut last_undo: Option<UndoEntry> = None;
+
+        for item in items {
+            let title = item.title.trim();
+            if title.is_empty() {
+                continue;
+            }
+
+            let target_cluster_id = if let Some(new_name) = item
+                .new_cluster_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+            {
+                let lower = new_name.to_ascii_lowercase();
+                if let Some(found) = existing_clusters.iter().find(|c| {
+                    c.name.to_ascii_lowercase() == lower
+                        || c.slug.to_ascii_lowercase() == lower
+                        || c.id.to_ascii_lowercase() == lower
+                }) {
+                    found.id.clone()
+                } else {
+                    let base_slug = slugify(new_name);
+                    let mut id = base_slug.clone();
+                    let mut suffix = 2usize;
+                    while db.get_cluster(&id)?.is_some() {
+                        id = format!("{base_slug}-{suffix}");
+                        suffix += 1;
+                    }
+                    let new_cluster = Cluster {
+                        id: id.clone(),
+                        slug: id.clone(),
+                        name: new_name.to_string(),
+                        description: String::new(),
+                        color: "#2563eb".to_string(),
+                        sort_order: existing_clusters.len() as i32,
+                        updated_at_utc: now.clone(),
+                        updated_by_host: host.clone(),
+                        deleted_at_utc: None,
+                    };
+                    db.upsert_cluster(&new_cluster)?;
+                    existing_clusters.push(new_cluster.clone());
+                    created_clusters += 1;
+                    new_cluster.id
+                }
+            } else if existing_clusters.iter().any(|c| c.id == item.cluster_id) {
+                item.cluster_id.clone()
+            } else if let Some(first) = existing_clusters.first() {
+                first.id.clone()
+            } else {
+                let fallback = Cluster {
+                    id: "default".to_string(),
+                    slug: "default".to_string(),
+                    name: "General".to_string(),
+                    description: String::new(),
+                    color: "#0ea5e9".to_string(),
+                    sort_order: 0,
+                    updated_at_utc: now.clone(),
+                    updated_by_host: host.clone(),
+                    deleted_at_utc: None,
+                };
+                db.upsert_cluster(&fallback)?;
+                existing_clusters.push(fallback.clone());
+                created_clusters += 1;
+                fallback.id
+            };
+
+            let due_date = item
+                .due_date
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string);
+            let focus_date = if item.focus_today {
+                Some(today_vn.clone())
+            } else {
+                None
+            };
+
+            let todo = TodoItem {
+                id: Uuid::new_v4().to_string(),
+                cluster_id: target_cluster_id,
+                title: title.to_string(),
+                notes: item.notes.trim().to_string(),
+                priority: item.priority,
+                status: TodoStatus::Open,
+                due_date,
+                due_time_vn: None,
+                focus_date,
+                source_job_id: None,
+                sort_order: 0,
+                created_at_utc: now.clone(),
+                completed_at_utc: None,
+                updated_at_utc: now.clone(),
+                updated_by_host: host.clone(),
+                deleted_at_utc: None,
+            };
+            db.upsert_todo(&todo)?;
+
+            // Store tombstone in prev_json so Undo cleanly removes the created todo.
+            let mut undo_prev = todo.clone();
+            undo_prev.deleted_at_utc = Some(now.clone());
+            let prev_json = serde_json::to_string(&undo_prev).map_err(|e| e.to_string())?;
+            let undo = db.record_undo(
+                "todo",
+                &todo.id,
+                "create_intake",
+                &prev_json,
+                &format!("Đã thêm từ Tách việc AI: {}", todo.title),
+                &format!("Added from Smart Intake: {}", todo.title),
+            )?;
+            last_undo = Some(undo);
+            created_count += 1;
+        }
+
+        (created_count, created_clusters, last_undo)
+    };
+
+    if created_count > 0 || created_clusters > 0 {
+        mark_dirty_and_export(&state);
+        emit_refresh(&app);
+    }
+
+    Ok(CommitIntakeResult {
+        created_count,
+        created_clusters,
+        last_undo,
+    })
+}
+
+#[tauri::command]
+fn get_local_api_info(
+    state: State<'_, AppState>,
+    include_token: bool,
+) -> Result<LocalApiInfo, String> {
+    if let Ok(guard) = state.local_api.lock() {
+        if let Some(handle) = guard.as_ref() {
+            return Ok(handle.info(include_token));
+        }
+    }
+    let enabled = state
+        .config
+        .lock()
+        .map(|c| c.local_api_enabled)
+        .unwrap_or(false);
+    Ok(offline_local_api_info(
+        &local_api_discovery_path(),
+        enabled,
+        include_token,
+    ))
+}
+
+#[tauri::command]
+fn rotate_local_api_token(
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<LocalApiInfo, String> {
+    let info = {
+        let guard = state
+            .local_api
+            .lock()
+            .map_err(|_| "Local API lock".to_string())?;
+        if let Some(handle) = guard.as_ref() {
+            handle.rotate_token()?
+        } else {
+            let enabled = state
+                .config
+                .lock()
+                .map(|c| c.local_api_enabled)
+                .unwrap_or(false);
+            rotate_discovery_token_offline(&local_api_discovery_path(), enabled)?
+        }
+    };
+    emit_refresh(&app);
+    Ok(info)
+}
+
+#[tauri::command]
+fn open_main_intake(app: AppHandle) {
+    hide_popover_window(&app);
+    show_main_window(&app);
+    let _ = app.emit("open-smart-intake", ());
+}
+
+#[tauri::command]
 fn quit_app(app: AppHandle, state: State<'_, AppState>) {
     state.quitting.store(true, Ordering::SeqCst);
+    stop_local_api(&state);
     app.exit(0);
 }
 
@@ -1814,10 +2274,13 @@ pub fn run() {
     let initial_dock = cfg.dock_mode.clone();
     let initial_hotkey = cfg.hotkey.clone();
     let initial_pill_hidden = !cfg.pill_visible;
+    let initial_local_api_enabled = cfg.local_api_enabled;
+    let initial_local_api_port = cfg.local_api_port;
 
     let app_state = AppState {
         db: Arc::new(Mutex::new(db)),
         config: Arc::new(Mutex::new(cfg)),
+        local_api: Arc::new(Mutex::new(None)),
         active_runs: Arc::new(Mutex::new(HashMap::new())),
         running_job_meta: Arc::new(Mutex::new(HashMap::new())),
         sync_dirty_at: Arc::new(Mutex::new(None)),
@@ -1894,7 +2357,8 @@ pub fn run() {
                 }
             }
             start_pill_watchdog(handle.clone());
-            start_background_scheduler(handle);
+            start_background_scheduler(handle.clone());
+            sync_local_api_lifecycle(&handle, initial_local_api_enabled, initial_local_api_port);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -1933,21 +2397,40 @@ pub fn run() {
             show_main,
             set_popover_dismiss_lock,
             set_pill_visible,
+            save_ai_config,
+            save_ai_api_key,
+            clear_ai_api_key,
+            export_ai_profile_code,
+            parse_ai_profile_code,
+            test_ai_connection,
+            run_ai_intake,
+            commit_intake_tasks,
+            get_local_api_info,
+            rotate_local_api_token,
+            open_main_intake,
             quit_app,
         ])
         .build(tauri::generate_context!())
         .expect("Failed to build TaskDock Tauri shell");
 
     app.run(|app_handle, event| {
-        if let RunEvent::ExitRequested { api, code, .. } = event {
-            if code.is_none()
-                && !app_handle
-                    .state::<AppState>()
-                    .quitting
-                    .load(Ordering::SeqCst)
-            {
-                api.prevent_exit();
+        match event {
+            RunEvent::ExitRequested { api, code, .. } => {
+                if code.is_none()
+                    && !app_handle
+                        .state::<AppState>()
+                        .quitting
+                        .load(Ordering::SeqCst)
+                {
+                    api.prevent_exit();
+                } else {
+                    stop_local_api(&app_handle.state::<AppState>());
+                }
             }
+            RunEvent::Exit => {
+                stop_local_api(&app_handle.state::<AppState>());
+            }
+            _ => {}
         }
     });
 }

@@ -5,6 +5,7 @@ import { formatShortTimestamp } from '../lib/format';
 import {
   getSnapshot,
   onChanged,
+  onOpenSmartIntake,
   onRunLog,
   setAppearance,
   syncNow,
@@ -20,6 +21,7 @@ import { TodosTab } from './tabs/TodosTab';
 import { AppearanceMenu } from './ui/AppearanceMenu';
 import { ErrorCard3Part } from './ui/ErrorCard3Part';
 import { SeasonalFooterPill, SeasonalRibbon } from './ui/SeasonalChrome';
+import { SmartIntakeModal } from './ui/SmartIntakeModal';
 import { SyncStatusToast } from './ui/SyncStatusToast';
 import { UndoToast } from './ui/UndoToast';
 
@@ -35,6 +37,8 @@ export function MainApp() {
   const [syncToast, setSyncToast] = useState<SyncReport | null>(null);
   const [liveLogs, setLiveLogs] = useState<Record<string, string[]>>({});
   const [syncing, setSyncing] = useState(false);
+  const [intakeOpen, setIntakeOpen] = useState(false);
+  const [settingsFocusSection, setSettingsFocusSection] = useState<'ai' | null>(null);
 
   const refresh = () => {
     void getSnapshot()
@@ -56,6 +60,10 @@ export function MainApp() {
         return { ...prev, [ev.runId]: [...cur.slice(-199), line] };
       });
     });
+    const u3 = onOpenSmartIntake(() => {
+      setTab('todos');
+      setIntakeOpen(true);
+    });
     // Zero-timer day rollover on focus/visibility return (UI_SEASONAL_EFFECTS.md §4.2).
     const onVisible = () => {
       if (document.visibilityState === 'visible') refresh();
@@ -65,6 +73,7 @@ export function MainApp() {
     return () => {
       u1();
       u2();
+      u3();
       window.removeEventListener('focus', refresh);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -301,7 +310,13 @@ export function MainApp() {
           />
         )}
         {snap && tab === 'todos' && (
-          <TodosTab snap={snap} t={t} onRefresh={refresh} onUndoCreated={setUndo} />
+          <TodosTab
+            snap={snap}
+            t={t}
+            onRefresh={refresh}
+            onUndoCreated={setUndo}
+            onOpenIntake={() => setIntakeOpen(true)}
+          />
         )}
         {snap && tab === 'jobs' && (
           <JobsTab
@@ -313,7 +328,15 @@ export function MainApp() {
           />
         )}
         {snap && tab === 'audit' && <AuditTab snap={snap} t={t} />}
-        {snap && tab === 'settings' && <SettingsTab snap={snap} t={t} onRefresh={refresh} />}
+        {snap && tab === 'settings' && (
+          <SettingsTab
+            snap={snap}
+            t={t}
+            onRefresh={refresh}
+            focusSection={settingsFocusSection}
+            onFocusSectionHandled={() => setSettingsFocusSection(null)}
+          />
+        )}
       </main>
 
       {/* Real SQLite + Private Hub live status strip + Seasonal greeting pill */}
@@ -363,6 +386,22 @@ export function MainApp() {
             setSyncToast(null);
           }}
           onClose={() => setSyncToast(null)}
+        />
+      )}
+
+      {snap && (
+        <SmartIntakeModal
+          open={intakeOpen}
+          snap={snap}
+          t={t}
+          onClose={() => setIntakeOpen(false)}
+          onOpenSettings={() => {
+            setIntakeOpen(false);
+            setSettingsFocusSection('ai');
+            setTab('settings');
+          }}
+          onRefresh={refresh}
+          onUndoCreated={setUndo}
         />
       )}
 

@@ -5,6 +5,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -34,12 +35,19 @@ interface TodosTabProps {
   t: TranslationDict;
   onRefresh: () => void;
   onUndoCreated: (entry: UndoEntry) => void;
+  onOpenIntake: () => void;
 }
 
 type StatusFilter = 'open' | 'today_focus' | 'soon_7d' | 'overdue' | 'done' | 'all';
 
 // UX: Dense single-line cluster rows (zero card-ception) with Focus Today + 7-day lookahead chips.
-export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
+export function TodosTab({
+  snap,
+  t,
+  onRefresh,
+  onUndoCreated,
+  onOpenIntake,
+}: TodosTabProps) {
   const lang = snap.config.lang;
   const [filter, setFilter] = useState<StatusFilter>('open');
   const [query, setQuery] = useState('');
@@ -201,6 +209,15 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
               className="td-surface td-border w-36 rounded border py-1 pl-6 pr-2 text-[12px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none sm:w-44"
             />
           </div>
+          <button
+            type="button"
+            data-open-smart-intake="true"
+            onClick={onOpenIntake}
+            className="td-surface td-border inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-1 text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.todos.smartIntakeBtn}</span>
+          </button>
           <button
             type="button"
             onClick={() => setShowClusterForm((v) => !v)}

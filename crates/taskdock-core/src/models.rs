@@ -440,6 +440,219 @@ pub struct AppConfig {
     pub seasonal_ui: bool,
     #[serde(default)]
     pub seasonal_preview: Option<String>,
+    #[serde(default)]
+    pub ai: AiConfig,
+    #[serde(default = "default_true", deserialize_with = "deserialize_tolerant_true")]
+    pub local_api_enabled: bool,
+    #[serde(default = "default_local_api_port")]
+    pub local_api_port: u16,
+}
+
+pub const DEFAULT_AI_MODEL: &str = "local-model";
+pub const DEFAULT_AI_TIMEOUT_SECS: u64 = 45;
+pub const DEFAULT_LOCAL_API_PORT: u16 = 47821;
+pub const AI_PROFILE_PREFIX: &str = "TDAI1:";
+
+fn default_ai_model() -> String {
+    DEFAULT_AI_MODEL.to_string()
+}
+
+fn default_ai_timeout_secs() -> u64 {
+    DEFAULT_AI_TIMEOUT_SECS
+}
+
+fn default_local_api_port() -> u16 {
+    DEFAULT_LOCAL_API_PORT
+}
+
+fn default_confidence() -> String {
+    "medium".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AiConfig {
+    #[serde(default)]
+    pub profile_name: String,
+    #[serde(default)]
+    pub lan_base_url: Option<String>,
+    #[serde(default)]
+    pub wan_base_url: Option<String>,
+    #[serde(default = "default_ai_model")]
+    pub model: String,
+    #[serde(default)]
+    pub custom_headers: BTreeMap<String, String>,
+    #[serde(default = "default_true", deserialize_with = "deserialize_tolerant_true")]
+    pub private_ai_only: bool,
+    #[serde(default)]
+    pub from_sidecar: bool,
+    #[serde(default = "default_ai_timeout_secs")]
+    pub timeout_secs: u64,
+}
+
+impl Default for AiConfig {
+    fn default() -> Self {
+        Self {
+            profile_name: String::new(),
+            lan_base_url: None,
+            wan_base_url: None,
+            model: default_ai_model(),
+            custom_headers: BTreeMap::new(),
+            private_ai_only: true,
+            from_sidecar: false,
+            timeout_secs: default_ai_timeout_secs(),
+        }
+    }
+}
+
+impl AiConfig {
+    pub fn has_endpoint(&self) -> bool {
+        self.lan_base_url
+            .as_deref()
+            .map(str::trim)
+            .is_some_and(|s| !s.is_empty())
+            || self
+                .wan_base_url
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|s| !s.is_empty())
+    }
+
+    pub fn effective_timeout_secs(&self) -> u64 {
+        if self.timeout_secs == 0 {
+            DEFAULT_AI_TIMEOUT_SECS
+        } else {
+            self.timeout_secs.clamp(5, 300)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProfileInfo {
+    pub code: String,
+    pub profile_name: String,
+    pub lan_base_url: Option<String>,
+    pub wan_base_url: Option<String>,
+    pub model: String,
+    pub custom_headers: BTreeMap<String, String>,
+    pub private_ai_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+struct AiProfilePayload {
+    version: u8,
+    #[serde(default)]
+    profile_name: String,
+    #[serde(default)]
+    lan_base_url: Option<String>,
+    #[serde(default)]
+    wan_base_url: Option<String>,
+    #[serde(default = "default_ai_model")]
+    model: String,
+    #[serde(default)]
+    custom_headers: BTreeMap<String, String>,
+    #[serde(default = "default_true", deserialize_with = "deserialize_tolerant_true")]
+    private_ai_only: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct AiHealthReport {
+    pub ok: bool,
+    pub endpoint_kind: String,
+    pub active_url: Option<String>,
+    pub model_found: bool,
+    pub available_models: Vec<String>,
+    pub latency_ms: u64,
+    pub request_id: Option<String>,
+    pub message_vi: String,
+    pub message_en: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntakeInput {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default)]
+    pub hint: Option<String>,
+    #[serde(default)]
+    pub images: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ProposedTask {
+    pub title: String,
+    pub cluster_id: String,
+    #[serde(default)]
+    pub suggested_new_cluster: Option<String>,
+    #[serde(default = "default_priority")]
+    pub priority: Priority,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub focus_today: bool,
+    #[serde(default)]
+    pub notes: String,
+    #[serde(default)]
+    pub duplicate_of_todo_id: Option<String>,
+    #[serde(default)]
+    pub duplicate_of_title: Option<String>,
+    #[serde(default)]
+    pub duplicate_reason: Option<String>,
+    #[serde(default = "default_confidence")]
+    pub confidence: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct IntakeResult {
+    pub tasks: Vec<ProposedTask>,
+    pub endpoint_kind: String,
+    pub active_url: String,
+    pub model: String,
+    pub duration_ms: u64,
+    pub redacted_count: usize,
+    pub redacted_kinds: Vec<String>,
+    pub request_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitIntakeItem {
+    pub title: String,
+    pub cluster_id: String,
+    #[serde(default)]
+    pub new_cluster_name: Option<String>,
+    #[serde(default = "default_priority")]
+    pub priority: Priority,
+    #[serde(default)]
+    pub due_date: Option<String>,
+    #[serde(default)]
+    pub focus_today: bool,
+    #[serde(default)]
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitIntakeResult {
+    pub created_count: usize,
+    pub created_clusters: usize,
+    pub last_undo: Option<UndoEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalApiInfo {
+    pub enabled: bool,
+    pub running: bool,
+    pub base_url: Option<String>,
+    pub port: Option<u16>,
+    pub discovery_path: String,
+    pub token_preview: String,
+    pub token: Option<String>,
 }
 
 fn deserialize_tolerant_true<'de, D>(deserializer: D) -> Result<bool, D::Error>
@@ -498,6 +711,9 @@ impl Default for AppConfig {
             pill_visible: true,
             seasonal_ui: true,
             seasonal_preview: None,
+            ai: AiConfig::default(),
+            local_api_enabled: true,
+            local_api_port: DEFAULT_LOCAL_API_PORT,
         }
     }
 }
@@ -863,6 +1079,261 @@ pub fn decode_sync_join_code(code: &str) -> Result<SyncJoinInfo, String> {
     })
 }
 
+pub(crate) fn is_forbidden_ai_header_name(name: &str) -> bool {
+    let lower = name.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "authorization"
+            | "proxy-authorization"
+            | "x-api-key"
+            | "api-key"
+            | "apikey"
+            | "x-auth-token"
+            | "cookie"
+            | "set-cookie"
+    ) || lower.contains("authorization")
+        || lower.contains("api-key")
+        || lower.contains("api_key")
+        || lower.contains("apikey")
+}
+
+fn contains_token_boundary_sk_prefix(lower: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        if &bytes[i..i + 3] == b"sk-" {
+            let preceded_by_alnum = i > 0 && bytes[i - 1].is_ascii_alphanumeric();
+            if !preceded_by_alnum {
+                return true;
+            }
+        }
+        i += 1;
+    }
+    false
+}
+
+pub(crate) fn contains_forbidden_ai_secret_value(raw: &str) -> bool {
+    let lower = raw.to_ascii_lowercase();
+    const FORBIDDEN_NEEDLES: &[&str] = &[
+        "ghp_",
+        "gho_",
+        "ghu_",
+        "ghs_",
+        "ghr_",
+        "github_pat_",
+        "glpat-",
+        "bearer ",
+        "basic ",
+        "authorization",
+        "x-api-key",
+        "api_key=",
+        "apikey=",
+        "token=",
+        "access_token=",
+        "password=",
+        "passwd=",
+        "secret=",
+        "x-access-token",
+        "oauth2:",
+    ];
+    if FORBIDDEN_NEEDLES.iter().any(|needle| lower.contains(needle)) {
+        return true;
+    }
+    if contains_token_boundary_sk_prefix(&lower) {
+        return true;
+    }
+    if let Some(scheme_pos) = raw.find("://") {
+        let rest = &raw[scheme_pos + 3..];
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+        if authority.contains('@') {
+            return true;
+        }
+    }
+    !crate::sync::secret_scan::scan_text("ai_profile", raw).is_empty()
+}
+
+pub(crate) fn validate_safe_ai_profile_url(
+    raw: &str,
+    private_ai_only: bool,
+) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("AI endpoint URL cannot be empty.".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return Err("AI endpoint URL cannot contain whitespace or control characters.".to_string());
+    }
+    if contains_forbidden_ai_secret_value(trimmed) {
+        return Err(
+            "AI endpoint URL rejected: embedded credentials or API tokens are strictly forbidden."
+                .to_string(),
+        );
+    }
+    crate::ai_intake::validate_ai_endpoint(trimmed, private_ai_only)?;
+    Ok(trimmed.trim_end_matches('/').to_string())
+}
+
+fn validate_ai_profile_headers(
+    headers: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, String>, String> {
+    let mut clean = BTreeMap::new();
+    for (raw_k, raw_v) in headers {
+        let k = raw_k.trim();
+        let v = raw_v.trim();
+        if k.is_empty() {
+            return Err("AI profile custom header name cannot be empty.".to_string());
+        }
+        if k.chars().any(|c| c.is_control() || c.is_whitespace() || c == ':') {
+            return Err(format!("Invalid AI profile header name: '{k}'"));
+        }
+        if v.chars().any(|c| c.is_control()) {
+            return Err(format!("Invalid control characters in AI profile header '{k}'."));
+        }
+        if is_forbidden_ai_header_name(k) {
+            return Err(format!(
+                "AI profile header '{k}' rejected: authentication headers cannot be embedded in shareable profiles."
+            ));
+        }
+        if contains_forbidden_ai_secret_value(v) {
+            return Err(format!(
+                "AI profile header '{k}' rejected: embedded credentials or tokens are strictly forbidden."
+            ));
+        }
+        clean.insert(k.to_string(), v.to_string());
+    }
+    Ok(clean)
+}
+
+fn normalize_optional_ai_url(
+    raw: Option<&str>,
+    private_ai_only: bool,
+) -> Result<Option<String>, String> {
+    let Some(val) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    Ok(Some(validate_safe_ai_profile_url(val, private_ai_only)?))
+}
+
+fn validate_profile_text_field(label: &str, raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err(format!("AI profile {label} contains invalid control characters."));
+    }
+    if contains_forbidden_ai_secret_value(trimmed) {
+        return Err(format!(
+            "AI profile {label} rejected: embedded credentials or tokens are strictly forbidden."
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Encodes a non-secret `TDAI1:<base64url>` shareable AI profile code (strictly rejects embedded secrets).
+pub fn encode_ai_profile_code(cfg: &AiConfig) -> Result<AiProfileInfo, String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+
+    let profile_name = validate_profile_text_field("profile_name", &cfg.profile_name)?;
+    let lan_base_url = normalize_optional_ai_url(cfg.lan_base_url.as_deref(), cfg.private_ai_only)?;
+    let wan_base_url = normalize_optional_ai_url(cfg.wan_base_url.as_deref(), cfg.private_ai_only)?;
+    if lan_base_url.is_none() && wan_base_url.is_none() {
+        return Err("AI profile requires at least one LAN or WAN base URL.".to_string());
+    }
+    let model_raw = validate_profile_text_field("model", &cfg.model)?;
+    let model = if model_raw.is_empty() {
+        default_ai_model()
+    } else {
+        model_raw
+    };
+    let custom_headers = validate_ai_profile_headers(&cfg.custom_headers)?;
+
+    let payload = AiProfilePayload {
+        version: 1,
+        profile_name: profile_name.clone(),
+        lan_base_url: lan_base_url.clone(),
+        wan_base_url: wan_base_url.clone(),
+        model: model.clone(),
+        custom_headers: custom_headers.clone(),
+        private_ai_only: cfg.private_ai_only,
+    };
+    let json = serde_json::to_vec(&payload)
+        .map_err(|e| format!("Failed to encode AI profile code: {e}"))?;
+    let code = format!("{AI_PROFILE_PREFIX}{}", URL_SAFE_NO_PAD.encode(&json));
+
+    Ok(AiProfileInfo {
+        code,
+        profile_name,
+        lan_base_url,
+        wan_base_url,
+        model,
+        custom_headers,
+        private_ai_only: cfg.private_ai_only,
+    })
+}
+
+/// Decodes and strictly validates a `TDAI1:<base64url>` shareable AI profile code.
+pub fn decode_ai_profile_code(code: &str) -> Result<AiProfileInfo, String> {
+    use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+    use base64::Engine;
+
+    let trimmed = code.trim();
+    let Some(encoded) = trimmed.strip_prefix(AI_PROFILE_PREFIX) else {
+        return Err("AI profile code must start with 'TDAI1:'.".to_string());
+    };
+    let unpadded = encoded.trim().trim_end_matches('=');
+    if unpadded.is_empty() {
+        return Err("Empty AI profile code payload.".to_string());
+    }
+    let raw = URL_SAFE_NO_PAD
+        .decode(unpadded)
+        .map_err(|_| "Invalid base64url payload in AI profile code.".to_string())?;
+
+    let raw_val: serde_json::Value = serde_json::from_slice(&raw)
+        .map_err(|e| format!("Corrupt AI profile code payload: {e}"))?;
+    let Some(obj) = raw_val.as_object() else {
+        return Err("AI profile code payload must be a JSON object.".to_string());
+    };
+    for key in obj.keys() {
+        let lower = key.trim().to_ascii_lowercase();
+        if matches!(
+            lower.as_str(),
+            "api_key"
+                | "apikey"
+                | "secret"
+                | "token"
+                | "password"
+                | "passwd"
+                | "authorization"
+                | "x-api-key"
+                | "x_api_key"
+        ) {
+            return Err(format!(
+                "AI profile code rejected: forbidden credential field '{key}' is not allowed."
+            ));
+        }
+    }
+
+    let payload: AiProfilePayload = serde_json::from_value(raw_val)
+        .map_err(|e| format!("Invalid AI profile code structure: {e}"))?;
+    if payload.version != 1 {
+        return Err(format!(
+            "Unsupported AI profile code version: {}",
+            payload.version
+        ));
+    }
+
+    let cfg = AiConfig {
+        profile_name: payload.profile_name,
+        lan_base_url: payload.lan_base_url,
+        wan_base_url: payload.wan_base_url,
+        model: payload.model,
+        custom_headers: payload.custom_headers,
+        private_ai_only: payload.private_ai_only,
+        from_sidecar: false,
+        timeout_secs: default_ai_timeout_secs(),
+    };
+    encode_ai_profile_code(&cfg)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -951,6 +1422,123 @@ mod tests {
         // Reject invalid prefix and branch injection.
         assert!(decode_sync_join_code("TD2:abc").is_err());
         assert!(encode_sync_join_code("https://github.com/u/r.git", "--upload-pack=evil", "work-pc").is_err());
+    }
+
+    #[test]
+    fn app_config_defaults_and_ai_config_tolerance() {
+        // Legacy v0.2.0 config JSON without ai / local_api fields must parse cleanly.
+        let legacy = r#"{"theme":"dark","lang":"vi"}"#;
+        let cfg: AppConfig = serde_json::from_str(legacy).expect("legacy v0.2 config parses");
+        assert!(cfg.local_api_enabled);
+        assert_eq!(cfg.local_api_port, DEFAULT_LOCAL_API_PORT);
+        assert!(cfg.ai.private_ai_only);
+        assert_eq!(cfg.ai.model, DEFAULT_AI_MODEL);
+        assert_eq!(cfg.ai.timeout_secs, DEFAULT_AI_TIMEOUT_SECS);
+        assert!(!cfg.ai.from_sidecar);
+        assert!(!cfg.ai.has_endpoint());
+
+        // Invalid boolean type in private_ai_only must fail-safe to true.
+        let weird = r#"{"ai":{"private_ai_only":"nope","model":"custom-4b"}}"#;
+        let cfg2: AppConfig = serde_json::from_str(weird).expect("tolerant ai parse");
+        assert!(cfg2.ai.private_ai_only);
+        assert_eq!(cfg2.ai.model, "custom-4b");
+    }
+
+    #[test]
+    fn ai_profile_code_roundtrip_and_strict_secret_rejection() {
+        use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+        use base64::Engine;
+
+        let mut headers = BTreeMap::new();
+        headers.insert("x-gateway-mode".to_string(), "internal".to_string());
+        let cfg = AiConfig {
+            profile_name: "Team Local AI".to_string(),
+            lan_base_url: Some("http://192.168.1.10:8443/v1/".to_string()),
+            wan_base_url: Some("https://ai-gateway.example.com/v1".to_string()),
+            model: "Qwen3.5-4B".to_string(),
+            custom_headers: headers,
+            private_ai_only: true,
+            from_sidecar: false,
+            timeout_secs: 45,
+        };
+
+        let encoded = encode_ai_profile_code(&cfg).expect("valid profile encodes");
+        assert!(encoded.code.starts_with("TDAI1:"));
+        assert!(!encoded.code.contains('='));
+        assert_eq!(
+            encoded.lan_base_url.as_deref(),
+            Some("http://192.168.1.10:8443/v1")
+        );
+
+        let decoded = decode_ai_profile_code(&encoded.code).expect("valid profile decodes");
+        assert_eq!(decoded, encoded);
+
+        // Hostname containing "task-" (has substring "sk-" mid-word) must NOT be falsely rejected!
+        let task_host_cfg = AiConfig {
+            lan_base_url: Some("https://task-gateway.example.com/v1".to_string()),
+            ..AiConfig::default()
+        };
+        assert!(encode_ai_profile_code(&task_host_cfg).is_ok());
+
+        // Reject embedded credentials in URLs.
+        let fake_sk = format!("{}-{}", "sk", "test1234567890abcdefghijklmnop");
+        let fake_ghp = format!("{}_{}", "ghp", "A1b2C3d4E5f6G7h8I9j0K1l2M3n4");
+        let fake_gho = format!("{}_{}", "gho", "Z9y8X7w6V5u4T3s2R1q0P9o8N7m6");
+        for bad_url in [
+            "http://user:pass@192.168.1.10:8443/v1".to_string(),
+            format!("https://ai.example.com/v1?k={fake_sk}"),
+            format!("https://ai.example.com/v1?t={fake_ghp}"),
+            format!("https://ai.example.com/v1?t={fake_gho}"),
+            "https://ai.example.com/v1?Authorization=abc".to_string(),
+            "https://ai.example.com/v1?X-API-Key=abc".to_string(),
+        ] {
+            let bad_cfg = AiConfig {
+                lan_base_url: Some(bad_url.clone()),
+                ..AiConfig::default()
+            };
+            assert!(
+                encode_ai_profile_code(&bad_cfg).is_err(),
+                "must reject unsafe AI url: {bad_url}"
+            );
+        }
+
+        // Reject auth headers and secret header values.
+        for (hk, hv) in [
+            ("Authorization", "Bearer abc123"),
+            ("X-API-Key", "my-secret-key"),
+            ("X-Custom", "Bearer secret-token-123"),
+            ("X-Custom", &fake_sk),
+            ("X-Custom", &fake_ghp),
+        ] {
+            let mut bad_headers = BTreeMap::new();
+            bad_headers.insert(hk.to_string(), hv.to_string());
+            let bad_cfg = AiConfig {
+                lan_base_url: Some("http://192.168.1.10:8443/v1".to_string()),
+                custom_headers: bad_headers,
+                ..AiConfig::default()
+            };
+            assert!(
+                encode_ai_profile_code(&bad_cfg).is_err(),
+                "must reject unsafe header {hk}: {hv}"
+            );
+        }
+
+        // Reject forged TDAI1 payload containing top-level api_key field.
+        let forged_json = r#"{"version":1,"lan_base_url":"http://192.168.1.10:8443/v1","api_key":"secret-leaked"}"#;
+        let forged_code = format!("TDAI1:{}", URL_SAFE_NO_PAD.encode(forged_json.as_bytes()));
+        assert!(decode_ai_profile_code(&forged_code).is_err());
+
+        // Reject public cloud host when private_ai_only == true.
+        let cloud_cfg = AiConfig {
+            wan_base_url: Some("https://api.openai.com/v1".to_string()),
+            private_ai_only: true,
+            ..AiConfig::default()
+        };
+        assert!(encode_ai_profile_code(&cloud_cfg).is_err());
+
+        // Reject bad prefix / version / empty endpoints.
+        assert!(decode_ai_profile_code("TD1:abc").is_err());
+        assert!(encode_ai_profile_code(&AiConfig::default()).is_err());
     }
 }
 

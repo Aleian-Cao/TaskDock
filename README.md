@@ -1,39 +1,42 @@
 # TaskDock
 
-A lightweight Windows 11 taskbar-pinned work queue, todo manager, and **Zero-LLM** recurring automation runner built with **Tauri v2 (pure Rust)** + **React 18 / Tailwind CSS 3**.
+A lightweight Windows 11 taskbar-pinned work queue, **privacy-first Local AI task assistant**, **agent-callable localhost task hub**, and **Zero-LLM** recurring automation runner built with **Tauri v2 (pure Rust)** + **React 18 / Tailwind CSS 3**.
 
-## What's New in v0.2.0
+## What's New in v0.3.0
 
-- **Smart Work Queue (`focus_date` + 7-Day Lookahead):** Separates real deadlines (`due_date`) from today's active work focus (`focus_date`). Upcoming tasks within **7 days** or marked **High priority** surface automatically across the Pill, Popover, and Todos tab with live countdowns (`2d left` / `Còn 2n`), an amber indicator when `<= 2 days` remain, and 1-click **Focus today** (`Làm hôm nay`) / **Unpin** (`Bỏ ghim`) with full Undo — keeping overdue/today counters 100% honest and showing green *All clear* only when zero open tasks remain.
-- **Multi-Device GitHub Sync (`TD1:...` Join Code):** Pair a second PC in one click using a non-secret `TD1:...` Join Code (encodes only repo URL + branch, strictly rejects embedded credentials), interactive Windows Git Credential Manager sign-in, a **3-Step Sync Readiness Strip**, live **Sync Status Toast**, automatic **10-minute background pull** + **120-second debounced push**, and first-push `-u origin <branch>` handling.
-- **Full VI/EN i18n, Dark / Light / INS Mode & Offline Seasonal UI:** 100% Vietnamese & English UI parity, three WCAG 2.2 AA themes (**Dark**, **Light**, and high-contrast navy **INS Mode**), plus an offline Vietnamese solar/lunar seasonal indicator (2025–2050, zero network calls).
-- **Windows Release Packaging:** Per-user NSIS installer (`TaskDock_0.2.0_x64-setup.exe`, zero UAC admin prompt), Portable ZIP (`TaskDock-v0.2.0-win-x64-portable.zip`), and `SHA256SUMS.txt` generated via `tools/build_release.ps1`.
+- **Smart Task Intake (BYO Local/LAN OpenAI-Compatible AI + Vision):** Paste emails, chat threads, meeting notes, or **`Ctrl+V` screenshots** (client-side Canvas resized to `<= 1280px` JPEG) to extract structured task proposals matched to existing clusters, VN-anchored deadlines, and open tasks (potential duplicates are **auto-unchecked**). Every proposal goes through a **G2 Human-in-the-Loop preview table** before saving with full Undo — while background scheduled jobs remain **100% Zero-LLM**.
+- **Multi-Layer NDA Safety & Zero-Friction Team Onboarding:**
+  - **Local/Private AI Only (`private_ai_only` default ON):** Hard-blocks public cloud AI domains (`api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, etc.), tries `lan_base_url` first (`2.5s` connect timeout) → falls back to `wan_base_url` with custom headers, and auto-redacts client-side secrets (`[REDACTED_SECRET]`) before sending.
+  - **Windows DPAPI Secret Store:** Personal API keys are encrypted per-user at `%LOCALAPPDATA%\TaskDock\ai-secret.dpapi` — never saved to `app-config.json` or synced to Git.
+  - **Sidecar `ai-profile.json` & Non-Secret `TDAI1:...` Codes:** Distribute team endpoint config cleanly with zero embedded keys. Single-PC colleagues run completely locally on SQLite + Local AI with **no GitHub account required**.
+- **Localhost Agent & AI-Master REST JSON API (`127.0.0.1:47821/v1`):** Pure-Rust loopback-only API discovered via `%LOCALAPPDATA%\TaskDock\local-api.json` (constant-time Bearer token, **zero CORS**, **NO `DELETE`**, **NO shell `/run`**). External AI agents and scripts can query summaries/todos, create/update/complete/focus/defer tasks, invoke draft-only `/v1/ai/intake`, and trigger Private Hub sync with **live `< 50ms` Pill/Popover UI refresh** and full Undo attribution.
+- **Upgraded `taskdock-cli`:** Adds `focus`, `unfocus`, `defer`, `intake`, and `api-info` alongside `list`, `add`, `done`, `clusters`, `jobs`, `run`, and `sync`.
 
 ## Core Features
 
 - **Pinned Bottom-Left Taskbar Pill:** Sits neatly inside the Windows 11 taskbar (`tb_h - 4px`) with `WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW` so it never steals focus, a `400ms` Z-order watchdog, and automatic hiding during fullscreen apps (PowerPoint, RDP, video).
-- **3-Surface UI:** Taskbar Pill → Quick Popover (`Ctrl+Alt+T`) → Full Manager Window (Project Clusters, Smart Work Queue, Recurring Schedules, Activity Log, Settings & 2-Hub Sync).
+- **3-Surface UI + Smart Intake Modal:** Taskbar Pill → Quick Popover (`Ctrl+Alt+T`) → Full Manager Window (Project Clusters, Smart Work Queue with `focus_date` + 7-day lookahead, Recurring Schedules, Activity Log, Settings for Local AI / Local Agent API / 2-Hub Sync).
+- **Full VI/EN i18n, Dark / Light / INS Mode & Offline Seasonal UI:** 100% Vietnamese & English UI parity, three WCAG 2.2 AA themes (**Dark**, **Light**, and high-contrast navy **INS Mode**), plus an offline Vietnamese solar/lunar seasonal indicator (2025–2050, zero network calls).
 - **Zero-LLM Safety Guardrail:** Scheduled background runs only execute deterministic local scripts (`G1`). AI-assisted workflows or external reports stay reminder-only (`G2`) with 1-click Copy Prompt & Open Folder actions so background automation never burns LLM quotas.
 - **Timezone-Safe Dual-Clock Scheduler:** Anchored to a fixed timezone (`Asia/Ho_Chi_Minh`, UTC+7) displayed alongside your local OS timezone (handles DST shifts automatically). Missed slots during sleep/shutdown are flagged as `MISSED` with 1-click catch-up instead of flooding scripts simultaneously.
-- **Hybrid Storage & Fail-Closed 2-Hub Git Sync:**
-  - Local **SQLite WAL** cache for instant, lock-free reads/writes from both the UI and `taskdock-cli`.
-  - One-way atomic LF mirrors (`clusters/*.json`, `jobs/*.json`, `history/YYYY-MM.jsonl`, `TODO_LIVE.md`, `SCHEDULE_LIVE.md`) in your separate **Private GitHub Repo**.
-  - Machine-specific variables live in gitignored `local-vars.json`; schedules filter per PC via `allowed_hosts` (`work-pc` / `personal-pc` / `all`).
-  - Built-in secret scanner, foreign-staged guard, `--force`-free push, and automatic `git rebase --abort` (`BLOCKED_CONFLICT`) on concurrent conflicts.
+- **Local-First SQLite WAL + Optional Fail-Closed 2-Hub Git Sync (`TD1:...`):**
+  - Works offline out-of-the-box on a single PC with **no GitHub account required**.
+  - For multi-PC users, pair devices in 1 click using a non-secret `TD1:...` Join Code, interactive Windows Git Credential Manager sign-in, 10-minute auto-pull + 120-second debounced push, gitignored `local-vars.json`, per-PC `allowed_hosts`, secret scanning, and `BLOCKED_CONFLICT` (`git rebase --abort`) safety.
 
 ## Download & Install (Windows 11 / 10 x64)
 
 Download the latest release from [GitHub Releases](https://github.com/Aleian-Cao/TaskDock/releases):
 
-- **Per-User Installer (`TaskDock_0.2.0_x64-setup.exe`):** Installs into `%LOCALAPPDATA%\Programs\TaskDock` with Start Menu & optional Desktop shortcuts — no Administrator/UAC prompt needed.
-- **Portable ZIP (`TaskDock-v0.2.0-win-x64-portable.zip`):** Extract anywhere and run `TaskDock.exe` (includes `taskdock-cli.exe`, `README_INSTALL.txt`, and `LICENSE`).
+- **Per-User Installer (`TaskDock_0.3.0_x64-setup.exe`):** Installs into `%LOCALAPPDATA%\Programs\TaskDock` with Start Menu & optional Desktop shortcuts — no Administrator/UAC prompt needed.
+- **Portable ZIP (`TaskDock-v0.3.0-win-x64-portable.zip`):** Extract anywhere and run `TaskDock.exe` (includes `taskdock-cli.exe`, `README_INSTALL.txt`, and `LICENSE`). Drop a team `ai-profile.json` next to `TaskDock.exe` for zero-config Local AI onboarding.
 - Verify integrity against `SHA256SUMS.txt` (`Get-FileHash -Algorithm SHA256 <file>`).
 
 ## Documentation
 
+- **[docs/LOCAL_AI_AND_AGENT_API.md](docs/LOCAL_AI_AND_AGENT_API.md)** — Bilingual (Tiếng Việt / English) guide for Smart Task Intake (Text + Vision), NDA/DPAPI privacy model, `ai-profile.json` / `TDAI1:...` team onboarding, Localhost Agent REST API (`127.0.0.1:47821/v1`) with PowerShell / cURL / Python examples, and upgraded `taskdock-cli`.
 - **[docs/GITHUB_SYNC_GUIDE.md](docs/GITHUB_SYNC_GUIDE.md)** — Bilingual (Tiếng Việt / English) multi-device GitHub Private Repo setup, `TD1:...` pairing, `local-vars.json`, `allowed_hosts`, and `BLOCKED_CONFLICT` recovery.
 - **[docs/PRIVATE_HUB_SETUP.md](docs/PRIVATE_HUB_SETUP.md)** — Quick Private Hub Git layout reference.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — 2-Hub architecture and crate breakdown.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Local-only & 2-Hub architecture, security boundaries, and crate breakdown.
 
 ## Build from Source & Release Packaging
 
@@ -62,20 +65,20 @@ cargo build --release -p taskdock-cli -p taskdock
 
 ```powershell
 # Full validation + release binaries + NSIS installer + Portable ZIP + SHA256SUMS.txt
-.\tools\build_release.ps1 -Version "0.2.0"
+.\tools\build_release.ps1 -Version "0.3.0"
 
 # Package without re-running tests (e.g. right after manual verification)
-.\tools\build_release.ps1 -Version "0.2.0" -SkipTests
+.\tools\build_release.ps1 -Version "0.3.0" -SkipTests
 ```
 
-Outputs are written to `dist-release\v0.2.0\` (gitignored):
-- `TaskDock_0.2.0_x64-setup.exe`
-- `TaskDock-v0.2.0-win-x64-portable.zip`
+Outputs are written to `dist-release\v0.3.0\` (gitignored):
+- `TaskDock_0.3.0_x64-setup.exe`
+- `TaskDock-v0.3.0-win-x64-portable.zip`
 - `SHA256SUMS.txt`
 
 ## Pre-Commit Safety Hook
 
-Enable the repository pre-commit hook (blocks common secret patterns, forbidden credential files, and files > 2 MB):
+Enable the repository pre-commit hook (blocks common secret patterns, forbidden credential files, files > 2 MB, and runs Master Guard M23 checks):
 
 ```powershell
 git config core.hooksPath .githooks
@@ -85,12 +88,17 @@ Optionally, create a gitignored `.githooks/private_terms.local.txt` (one case-in
 
 ## CLI Usage (`taskdock-cli`)
 
-Scripts and AI agents can safely interact with TaskDock via SQLite WAL without corrupting Markdown files:
+Scripts and AI agents can interact with TaskDock via SQLite WAL (or via the Localhost Agent REST API at `%LOCALAPPDATA%\TaskDock\local-api.json`):
 
 ```powershell
 taskdock-cli list --json
 taskdock-cli add "Review weekly checklist" --cluster general --priority high --due 2027-01-05
+taskdock-cli focus "Review weekly checklist"
+taskdock-cli unfocus "Review weekly checklist"
+taskdock-cli defer "Review weekly checklist" 2027-01-12
 taskdock-cli done "Review weekly checklist"
+taskdock-cli intake --text "Prepare test summary by Friday" --json
+taskdock-cli api-info
 taskdock-cli sync --json
 ```
 

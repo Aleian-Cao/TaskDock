@@ -1,9 +1,17 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
+  AiConfig,
+  AiHealthReport,
+  AiProfileInfo,
   AppConfig,
   Cluster,
+  CommitIntakeItem,
+  CommitIntakeResult,
+  IntakeInput,
+  IntakeResult,
   JobDef,
+  LocalApiInfo,
   LocalVars,
   RunLogEvent,
   Snapshot,
@@ -128,6 +136,18 @@ const DEMO_SNAPSHOT: Snapshot = {
     pill_visible: true,
     seasonal_ui: true,
     seasonal_preview: null,
+    ai: {
+      profile_name: 'Local AI Gateway',
+      lan_base_url: 'http://192.168.1.10:8443/v1',
+      wan_base_url: 'https://ai-gateway.example.com/v1',
+      model: 'Qwen3.5-4B',
+      custom_headers: { 'ngrok-skip-browser-warning': '1' },
+      private_ai_only: true,
+      from_sidecar: true,
+      timeout_secs: 45,
+    },
+    local_api_enabled: true,
+    local_api_port: 47821,
   },
   remoteUrl: null,
   lastSync: null,
@@ -147,10 +167,68 @@ const DEMO_SNAPSHOT: Snapshot = {
   todayVn: '2026-12-30',
   shortcutWarning: null,
   dataDirValid: false,
+  aiConfigured: true,
+  aiHasApiKey: true,
+  aiPrivateOnly: true,
+  aiProfileName: 'Local AI Gateway',
+  localApiPort: 47821,
+  localApiBaseUrl: 'http://127.0.0.1:47821/v1',
+  localApiDiscoveryPath: '%LOCALAPPDATA%\\TaskDock\\local-api.json',
 };
 
+let previewLocalToken = 'td_loc_preview_8f91a2b3c4d5e6f708192a3b4c5d6e7f';
+
+function maskPreviewToken(tok: string): string {
+  if (tok.length <= 10) return '••••';
+  return `${tok.slice(0, 7)}••••${tok.slice(-4)}`;
+}
+
+function syncPreviewDerivedFields(): void {
+  const ai = DEMO_SNAPSHOT.config.ai;
+  const hasEndpoint = Boolean(ai.lan_base_url?.trim() || ai.wan_base_url?.trim());
+  DEMO_SNAPSHOT.aiPrivateOnly = ai.private_ai_only;
+  DEMO_SNAPSHOT.aiProfileName = ai.profile_name;
+  DEMO_SNAPSHOT.aiConfigured = hasEndpoint && DEMO_SNAPSHOT.aiHasApiKey;
+  DEMO_SNAPSHOT.localApiPort = DEMO_SNAPSHOT.config.local_api_enabled
+    ? DEMO_SNAPSHOT.config.local_api_port
+    : null;
+  DEMO_SNAPSHOT.localApiBaseUrl = DEMO_SNAPSHOT.config.local_api_enabled
+    ? `http://127.0.0.1:${DEMO_SNAPSHOT.config.local_api_port}/v1`
+    : null;
+}
+
+function encodeBase64Url(jsonText: string): string {
+  const bytes = new TextEncoder().encode(jsonText);
+  let binary = '';
+  for (const b of bytes) binary += String.fromCharCode(b);
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+}
+
+function decodeBase64Url(b64: string): string {
+  const normalized = b64.replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
+  const binary = atob(normalized + pad);
+  const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
 export async function getSnapshot(): Promise<Snapshot> {
-  if (!isTauriRuntime()) return DEMO_SNAPSHOT;
+  if (!isTauriRuntime()) {
+    syncPreviewDerivedFields();
+    return {
+      ...DEMO_SNAPSHOT,
+      counts: { ...DEMO_SNAPSHOT.counts },
+      clusters: [...DEMO_SNAPSHOT.clusters],
+      todos: [...DEMO_SNAPSHOT.todos],
+      config: {
+        ...DEMO_SNAPSHOT.config,
+        ai: {
+          ...DEMO_SNAPSHOT.config.ai,
+          custom_headers: { ...DEMO_SNAPSHOT.config.ai.custom_headers },
+        },
+      },
+    };
+  }
   return invoke<Snapshot>('get_snapshot');
 }
 
@@ -161,13 +239,14 @@ export async function setAppearance(patch: {
   seasonalPreview?: string | null;
 }): Promise<AppConfig> {
   if (!isTauriRuntime()) {
-    return {
+    DEMO_SNAPSHOT.config = {
       ...DEMO_SNAPSHOT.config,
       ...(patch.theme ? { theme: patch.theme } : {}),
       ...(patch.lang ? { lang: patch.lang } : {}),
       ...(patch.seasonalUi !== undefined ? { seasonal_ui: patch.seasonalUi } : {}),
       ...(patch.seasonalPreview !== undefined ? { seasonal_preview: patch.seasonalPreview } : {}),
     };
+    return { ...DEMO_SNAPSHOT.config };
   }
   return invoke<AppConfig>('set_appearance', {
     theme: patch.theme ?? null,
@@ -179,7 +258,14 @@ export async function setAppearance(patch: {
 }
 
 export async function saveSettings(config: AppConfig): Promise<AppConfig> {
-  if (!isTauriRuntime()) return config;
+  if (!isTauriRuntime()) {
+    DEMO_SNAPSHOT.config = {
+      ...config,
+      ai: { ...config.ai, custom_headers: { ...config.ai.custom_headers } },
+    };
+    syncPreviewDerivedFields();
+    return { ...DEMO_SNAPSHOT.config };
+  }
   return invoke<AppConfig>('save_settings', { config });
 }
 
@@ -438,6 +524,346 @@ export async function showMain(): Promise<void> {
 export async function setPopoverDismissLock(locked: boolean): Promise<void> {
   if (!isTauriRuntime()) return;
   return invoke<void>('set_popover_dismiss_lock', { locked });
+}
+
+export async function saveAiConfig(aiConfig: AiConfig): Promise<AppConfig> {
+  if (!isTauriRuntime()) {
+    DEMO_SNAPSHOT.config = {
+      ...DEMO_SNAPSHOT.config,
+      ai: { ...aiConfig, custom_headers: { ...aiConfig.custom_headers } },
+    };
+    syncPreviewDerivedFields();
+    return { ...DEMO_SNAPSHOT.config };
+  }
+  return invoke<AppConfig>('save_ai_config', { aiConfig });
+}
+
+export async function saveAiApiKey(apiKey: string): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    if (!apiKey.trim()) throw new Error('API key cannot be empty');
+    DEMO_SNAPSHOT.aiHasApiKey = true;
+    syncPreviewDerivedFields();
+    return true;
+  }
+  return invoke<boolean>('save_ai_api_key', { apiKey });
+}
+
+export async function clearAiApiKey(): Promise<boolean> {
+  if (!isTauriRuntime()) {
+    DEMO_SNAPSHOT.aiHasApiKey = false;
+    syncPreviewDerivedFields();
+    return true;
+  }
+  return invoke<boolean>('clear_ai_api_key');
+}
+
+export async function exportAiProfileCode(): Promise<AiProfileInfo> {
+  if (!isTauriRuntime()) {
+    const ai = DEMO_SNAPSHOT.config.ai;
+    if (!ai.lan_base_url && !ai.wan_base_url) {
+      throw new Error('Configure at least a LAN or WAN Base URL first');
+    }
+    const payload = {
+      version: 1,
+      profile_name: ai.profile_name,
+      lan_base_url: ai.lan_base_url,
+      wan_base_url: ai.wan_base_url,
+      model: ai.model,
+      custom_headers: ai.custom_headers,
+      private_ai_only: ai.private_ai_only,
+    };
+    return {
+      code: `TDAI1:${encodeBase64Url(JSON.stringify(payload))}`,
+      profileName: ai.profile_name,
+      lanBaseUrl: ai.lan_base_url,
+      wanBaseUrl: ai.wan_base_url,
+      model: ai.model,
+      customHeaders: { ...ai.custom_headers },
+      privateAiOnly: ai.private_ai_only,
+    };
+  }
+  return invoke<AiProfileInfo>('export_ai_profile_code');
+}
+
+export async function parseAiProfileCode(code: string): Promise<AiProfileInfo> {
+  if (!isTauriRuntime()) {
+    const trimmed = code.trim();
+    if (!trimmed.startsWith('TDAI1:')) {
+      throw new Error('AI profile code must start with TDAI1:');
+    }
+    const parsed = JSON.parse(decodeBase64Url(trimmed.slice(6))) as {
+      profile_name?: string;
+      profileName?: string;
+      lan_base_url?: string | null;
+      lanBaseUrl?: string | null;
+      wan_base_url?: string | null;
+      wanBaseUrl?: string | null;
+      model?: string;
+      custom_headers?: Record<string, string>;
+      customHeaders?: Record<string, string>;
+      private_ai_only?: boolean;
+      privateAiOnly?: boolean;
+      api_key?: string;
+    };
+    if (parsed.api_key) {
+      throw new Error('Profile codes must never embed api_key secrets');
+    }
+    return {
+      code: trimmed,
+      profileName: parsed.profile_name ?? parsed.profileName ?? 'Local AI Profile',
+      lanBaseUrl: parsed.lan_base_url ?? parsed.lanBaseUrl ?? null,
+      wanBaseUrl: parsed.wan_base_url ?? parsed.wanBaseUrl ?? null,
+      model: parsed.model ?? 'local-model',
+      customHeaders: parsed.custom_headers ?? parsed.customHeaders ?? {},
+      privateAiOnly: parsed.private_ai_only ?? parsed.privateAiOnly ?? true,
+    };
+  }
+  return invoke<AiProfileInfo>('parse_ai_profile_code', { code });
+}
+
+export async function testAiConnection(): Promise<AiHealthReport> {
+  if (!isTauriRuntime()) {
+    const ai = DEMO_SNAPSHOT.config.ai;
+    const activeUrl = ai.lan_base_url || ai.wan_base_url;
+    const endpointKind: 'lan' | 'wan' | 'none' = ai.lan_base_url
+      ? 'lan'
+      : ai.wan_base_url
+        ? 'wan'
+        : 'none';
+    if (!activeUrl || !DEMO_SNAPSHOT.aiHasApiKey) {
+      return {
+        ok: false,
+        endpointKind,
+        activeUrl,
+        modelFound: false,
+        availableModels: [],
+        latencyMs: 12,
+        requestId: 'req-preview-missing',
+        messageVi: 'Thiếu URL endpoint hoặc API Key cá nhân (DPAPI).',
+        messageEn: 'Missing AI endpoint URL or personal API key (DPAPI).',
+      };
+    }
+    return {
+      ok: true,
+      endpointKind,
+      activeUrl,
+      modelFound: true,
+      availableModels: [ai.model || 'Qwen3.5-4B'],
+      latencyMs: 42,
+      requestId: 'req-preview-health-01',
+      messageVi: `Kết nối ${endpointKind.toUpperCase()} thành công — model ${ai.model || 'Qwen3.5-4B'} sẵn sàng (xem trước).`,
+      messageEn: `${endpointKind.toUpperCase()} connection OK — model ${ai.model || 'Qwen3.5-4B'} ready (preview).`,
+    };
+  }
+  return invoke<AiHealthReport>('test_ai_connection');
+}
+
+export async function runAiIntake(input: IntakeInput): Promise<IntakeResult> {
+  if (!isTauriRuntime()) {
+    const ai = DEMO_SNAPSHOT.config.ai;
+    const secretKinds: string[] = [];
+    if (/(?:password|secret|api_key|token)\s*[:=]\s*\S+/i.test(input.text)) {
+      secretKinds.push('credential');
+    }
+    if (/\b(?:sk-|ghp_|gho_|AIza)[A-Za-z0-9_-]{6,}/.test(input.text)) {
+      secretKinds.push('api_key');
+    }
+    const redactedCount = secretKinds.length > 0 ? secretKinds.length : 1;
+    const redactedKinds = secretKinds.length > 0 ? secretKinds : ['token'];
+    const firstClusterId = DEMO_SNAPSHOT.clusters[0]?.id ?? 'demo-general';
+    const existingDup = DEMO_SNAPSHOT.todos.find((item) => item.status === 'open');
+    const isVi = DEMO_SNAPSHOT.config.lang === 'vi';
+    return {
+      tasks: [
+        {
+          title: isVi
+            ? 'Rà soát báo cáo tiến độ tuần & gửi phản hồi kỹ thuật'
+            : 'Review weekly progress report & send engineering feedback',
+          clusterId: firstClusterId,
+          suggestedNewCluster: null,
+          priority: 'high',
+          dueDate: '2026-12-31',
+          focusToday: true,
+          notes:
+            input.images.length > 0
+              ? isVi
+                ? `Tách từ nội dung dán + ${input.images.length} ảnh chụp màn hình`
+                : `Extracted from pasted notes + ${input.images.length} screenshot(s)`
+              : isVi
+                ? 'Tách từ email nội bộ (chế độ xem trước)'
+                : 'Extracted from internal email (preview mode)',
+          duplicateOfTodoId: null,
+          duplicateOfTitle: null,
+          duplicateReason: null,
+          confidence: 'high',
+        },
+        {
+          title: isVi
+            ? 'Chốt danh sách đầu mục bàn giao khách hàng Q1'
+            : 'Finalize Q1 client handover checklist',
+          clusterId: firstClusterId,
+          suggestedNewCluster: isVi ? 'Bàn giao Q1' : 'Q1 Handover',
+          priority: 'normal',
+          dueDate: '2027-01-04',
+          focusToday: false,
+          notes: input.hint?.trim() || '',
+          duplicateOfTodoId: null,
+          duplicateOfTitle: null,
+          duplicateReason: null,
+          confidence: 'medium',
+        },
+        {
+          title: existingDup ? existingDup.title : 'Today sample task',
+          clusterId: firstClusterId,
+          suggestedNewCluster: null,
+          priority: 'normal',
+          dueDate: '2026-12-30',
+          focusToday: false,
+          notes: '',
+          duplicateOfTodoId: existingDup?.id ?? 'd2',
+          duplicateOfTitle: existingDup?.title ?? 'Today sample task',
+          duplicateReason: isVi
+            ? 'Trùng tên và hạn xử lý với công việc đang mở'
+            : 'Matches title and due date of an open task',
+          confidence: 'medium',
+        },
+      ],
+      endpointKind: ai.lan_base_url ? 'lan' : 'wan',
+      activeUrl: ai.lan_base_url ?? ai.wan_base_url ?? 'http://192.168.1.10:8443/v1',
+      model: ai.model || 'Qwen3.5-4B',
+      durationMs: 680,
+      redactedCount,
+      redactedKinds,
+      requestId: 'req-preview-intake-01',
+    };
+  }
+  return invoke<IntakeResult>('run_ai_intake', { input });
+}
+
+export async function commitIntakeTasks(
+  items: CommitIntakeItem[]
+): Promise<CommitIntakeResult> {
+  if (!isTauriRuntime()) {
+    const nowIso = new Date().toISOString();
+    let createdClusters = 0;
+    const clusterByName = new Map<string, string>();
+    for (const c of DEMO_SNAPSHOT.clusters) {
+      clusterByName.set(c.name.toLowerCase(), c.id);
+    }
+    for (const item of items) {
+      let targetClusterId = item.clusterId;
+      if (item.newClusterName?.trim()) {
+        const key = item.newClusterName.trim().toLowerCase();
+        const existingId = clusterByName.get(key);
+        if (existingId) {
+          targetClusterId = existingId;
+        } else {
+          const newId = `cluster-preview-${Date.now()}-${createdClusters}`;
+          DEMO_SNAPSHOT.clusters.push({
+            id: newId,
+            slug: key.replace(/[^a-z0-9]+/g, '-'),
+            name: item.newClusterName.trim(),
+            description: '',
+            color: '#2563eb',
+            sort_order: DEMO_SNAPSHOT.clusters.length,
+            updated_at_utc: nowIso,
+            updated_by_host: 'preview',
+            deleted_at_utc: null,
+          });
+          clusterByName.set(key, newId);
+          targetClusterId = newId;
+          createdClusters += 1;
+        }
+      }
+      DEMO_SNAPSHOT.todos.push({
+        id: `intake-preview-${Date.now()}-${DEMO_SNAPSHOT.todos.length}`,
+        cluster_id: targetClusterId || DEMO_SNAPSHOT.clusters[0]?.id || 'demo-general',
+        title: item.title,
+        notes: item.notes,
+        priority: item.priority,
+        status: 'open',
+        due_date: item.dueDate,
+        due_time_vn: null,
+        focus_date: item.focusToday ? DEMO_SNAPSHOT.todayVn : null,
+        source_job_id: null,
+        sort_order: DEMO_SNAPSHOT.todos.length,
+        created_at_utc: nowIso,
+        completed_at_utc: null,
+        updated_at_utc: nowIso,
+        updated_by_host: 'preview',
+        deleted_at_utc: null,
+      });
+    }
+    DEMO_SNAPSHOT.counts.total_open = DEMO_SNAPSHOT.todos.filter(
+      (i) => !i.deleted_at_utc && i.status === 'open'
+    ).length;
+    const lastUndo: UndoEntry | null =
+      items.length > 0
+        ? {
+            id: `preview-intake-undo-${Date.now()}`,
+            entity_type: 'todo',
+            entity_id: 'batch',
+            action: 'create_intake_batch',
+            prev_json: '{}',
+            label_vi: `Đã thêm ${items.length} việc từ Tách việc AI`,
+            label_en: `Added ${items.length} task(s) from Smart Intake`,
+            created_at_utc: nowIso,
+          }
+        : null;
+    return {
+      createdCount: items.length,
+      createdClusters,
+      lastUndo,
+    };
+  }
+  return invoke<CommitIntakeResult>('commit_intake_tasks', { items });
+}
+
+export async function getLocalApiInfo(includeToken: boolean): Promise<LocalApiInfo> {
+  if (!isTauriRuntime()) {
+    const enabled = DEMO_SNAPSHOT.config.local_api_enabled;
+    const port = enabled ? DEMO_SNAPSHOT.config.local_api_port : null;
+    return {
+      enabled,
+      running: enabled,
+      baseUrl: port ? `http://127.0.0.1:${port}/v1` : null,
+      port,
+      discoveryPath: DEMO_SNAPSHOT.localApiDiscoveryPath,
+      tokenPreview: maskPreviewToken(previewLocalToken),
+      token: includeToken ? previewLocalToken : null,
+    };
+  }
+  return invoke<LocalApiInfo>('get_local_api_info', { includeToken });
+}
+
+export async function rotateLocalApiToken(): Promise<LocalApiInfo> {
+  if (!isTauriRuntime()) {
+    const suffix = Math.random().toString(16).slice(2, 10).padEnd(8, '0');
+    previewLocalToken = `td_loc_preview_${suffix}a1b2c3d4e5f60718293a`;
+    return getLocalApiInfo(false);
+  }
+  return invoke<LocalApiInfo>('rotate_local_api_token');
+}
+
+export async function openMainIntake(): Promise<void> {
+  if (!isTauriRuntime()) {
+    window.dispatchEvent(new CustomEvent('taskdock-open-smart-intake'));
+    return;
+  }
+  return invoke<void>('open_main_intake');
+}
+
+export function onOpenSmartIntake(cb: () => void): () => void {
+  if (!isTauriRuntime()) {
+    const handler = () => cb();
+    window.addEventListener('taskdock-open-smart-intake', handler);
+    return () => window.removeEventListener('taskdock-open-smart-intake', handler);
+  }
+  let unlisten: (() => void) | undefined;
+  void listen('open-smart-intake', () => cb()).then((fn) => {
+    unlisten = fn;
+  });
+  return () => unlisten?.();
 }
 
 export async function quitApp(): Promise<void> {

@@ -146,6 +146,17 @@ export interface DashboardCounts {
 
 export type ThemeMode = 'dark' | 'light' | 'ins' | 'system';
 
+export interface AiConfig {
+  profile_name: string;
+  lan_base_url: string | null;
+  wan_base_url: string | null;
+  model: string;
+  custom_headers: Record<string, string>;
+  private_ai_only: boolean;
+  from_sidecar: boolean;
+  timeout_secs: number;
+}
+
 export interface AppConfig {
   data_dir: string | null;
   machine_role: string;
@@ -162,6 +173,9 @@ export interface AppConfig {
   pill_visible: boolean;
   seasonal_ui: boolean;
   seasonal_preview: string | null;
+  ai: AiConfig;
+  local_api_enabled: boolean;
+  local_api_port: number;
 }
 
 export interface LocalVars {
@@ -221,6 +235,92 @@ export interface Snapshot {
   todayVn: string;
   shortcutWarning: string | null;
   dataDirValid: boolean;
+  aiConfigured: boolean;
+  aiHasApiKey: boolean;
+  aiPrivateOnly: boolean;
+  aiProfileName: string;
+  localApiPort: number | null;
+  localApiBaseUrl: string | null;
+  localApiDiscoveryPath: string;
+}
+
+export interface AiProfileInfo {
+  code: string;
+  profileName: string;
+  lanBaseUrl: string | null;
+  wanBaseUrl: string | null;
+  model: string;
+  customHeaders: Record<string, string>;
+  privateAiOnly: boolean;
+}
+
+export interface AiHealthReport {
+  ok: boolean;
+  endpointKind: 'lan' | 'wan' | 'none';
+  activeUrl: string | null;
+  modelFound: boolean;
+  availableModels: string[];
+  latencyMs: number;
+  requestId: string | null;
+  messageVi: string;
+  messageEn: string;
+}
+
+export interface IntakeInput {
+  text: string;
+  hint?: string | null;
+  images: string[];
+}
+
+export interface ProposedTask {
+  title: string;
+  clusterId: string;
+  suggestedNewCluster: string | null;
+  priority: Priority;
+  dueDate: string | null;
+  focusToday: boolean;
+  notes: string;
+  duplicateOfTodoId: string | null;
+  duplicateOfTitle: string | null;
+  duplicateReason: string | null;
+  confidence: 'high' | 'medium' | 'low';
+}
+
+export interface IntakeResult {
+  tasks: ProposedTask[];
+  endpointKind: 'lan' | 'wan';
+  activeUrl: string;
+  model: string;
+  durationMs: number;
+  redactedCount: number;
+  redactedKinds: string[];
+  requestId: string | null;
+}
+
+export interface CommitIntakeItem {
+  title: string;
+  clusterId: string;
+  newClusterName?: string | null;
+  priority: Priority;
+  dueDate: string | null;
+  focusToday: boolean;
+  notes: string;
+}
+
+export interface CommitIntakeResult {
+  createdCount: number;
+  createdClusters: number;
+  lastUndo: UndoEntry | null;
+}
+
+export interface LocalApiInfo {
+  enabled: boolean;
+  running: boolean;
+  baseUrl: string | null;
+  port: number | null;
+  discoveryPath: string;
+  tokenPreview: string;
+  token: string | null;
 }
 
 export interface RunLogEvent {

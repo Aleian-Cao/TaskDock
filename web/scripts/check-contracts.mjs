@@ -65,6 +65,16 @@ const HARDCODED_EN_UI_LABELS = new Set([
   'Open Settings',
   'Clone & Connect',
   'Copy join code',
+  'AI Intake',
+  'Smart Intake',
+  'Custom Cloud Endpoint',
+  'Local Agent API',
+  'Test connection',
+  'Rotate token',
+  'Copy token',
+  'Save API key',
+  'Clear key',
+  'Open AI Settings',
 ]);
 
 const ALLOWED_ENDONYMS = new Set(['Tiếng Việt']);

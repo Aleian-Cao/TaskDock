@@ -6,6 +6,7 @@ import {
   Maximize2,
   Play,
   Plus,
+  Sparkles,
   X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
@@ -28,6 +29,7 @@ import {
   hidePopover,
   onChanged,
   openLocalPath,
+  openMainIntake,
   saveTodo,
   setPopoverDismissLock,
   setTodoFocus,
@@ -283,6 +285,17 @@ export function PopoverApp() {
           )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
+          <button
+            type="button"
+            data-popover-smart-intake="true"
+            onClick={() => void openMainIntake()}
+            aria-label={t.popover.smartIntakeAria}
+            title={t.popover.smartIntakeAria}
+            className="td-chrome-btn mr-1 inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10.5px] font-medium"
+          >
+            <Sparkles className="h-3 w-3" aria-hidden="true" />
+            <span>{t.todos.smartIntakeBtn}</span>
+          </button>
           <button
             type="button"
             onClick={() => void showMain()}

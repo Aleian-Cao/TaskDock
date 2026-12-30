@@ -1,6 +1,8 @@
 # Hướng dẫn Đồng bộ Nhiều Máy qua GitHub Private Repo / Multi-Device GitHub Sync Guide
 
 > [Tiếng Việt](#tieng-viet) · [English](#english)
+>
+> *Dùng trên 1 máy công ty và chỉ cần **Tách việc AI nội bộ**? Bạn không bắt buộc tạo tài khoản GitHub — xem [LOCAL_AI_AND_AGENT_API.md](LOCAL_AI_AND_AGENT_API.md).*
 
 ---
 
@@ -56,7 +58,7 @@ TaskDock tách hoàn toàn **mã nguồn công khai** (`TaskDock`) khỏi **dữ
 ### 4. Thiết lập Máy 2 (laptop / máy cá nhân, ví dụ `personal-pc`)
 
 1. **Cài đặt TaskDock:**
-   - Tải bản **Windows Installer** (`TaskDock_0.2.0_x64-setup.exe` — cài per-user, không cần quyền Admin) hoặc giải nén bản **Portable ZIP** (`TaskDock-v0.2.0-win-x64-portable.zip`) từ trang GitHub Releases.
+   - Tải bản **Windows Installer** (`TaskDock_0.3.0_x64-setup.exe` — cài per-user, không cần quyền Admin) hoặc giải nén bản **Portable ZIP** (`TaskDock-v0.3.0-win-x64-portable.zip`) từ trang GitHub Releases.
 2. **Mở bảng Clone 1-click:**
    - Mở TaskDock → Cửa sổ chính → **Cài đặt** → mở rộng mục **Nối máy này vào Private Hub có sẵn (Clone 1-click)**.
 3. **Dán mã `TD1:...`:**
@@ -181,7 +183,7 @@ TaskDock strictly separates **public application source code** (`TaskDock`) from
 ### 4. Machine 2 Setup (Laptop / Second PC, e.g. `personal-pc`)
 
 1. **Install TaskDock:**
-   - Download the **Windows Installer** (`TaskDock_0.2.0_x64-setup.exe` — per-user install, no Admin/UAC prompt) or extract the **Portable ZIP** (`TaskDock-v0.2.0-win-x64-portable.zip`) from GitHub Releases.
+   - Download the **Windows Installer** (`TaskDock_0.3.0_x64-setup.exe` — per-user install, no Admin/UAC prompt) or extract the **Portable ZIP** (`TaskDock-v0.3.0-win-x64-portable.zip`) from GitHub Releases.
 2. **Open 1-Click Clone & Connect:**
    - Launch TaskDock → **Main Window** → **Settings** → expand **Connect to an existing Private Hub (1-Click Clone)**.
 3. **Paste your `TD1:...` code:**

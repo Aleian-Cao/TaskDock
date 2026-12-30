@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Circle,
   Copy,
+  Cpu,
   GitBranch,
   KeyRound,
   Plus,
@@ -13,27 +14,39 @@ import {
   RefreshCw,
   Save,
   ShieldCheck,
+  Terminal,
   Trash2,
   Undo2,
+  Wifi,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { TranslationDict } from '../../i18n/vi';
 import {
+  clearAiApiKey,
   cloneAndConnectHub,
   copyToClipboard,
+  exportAiProfileCode,
+  getLocalApiInfo,
   getLocalVars,
   getSyncJoinCode,
   openLocalPath,
+  parseAiProfileCode,
   parseSyncJoinCode,
   quitApp,
+  rotateLocalApiToken,
+  saveAiApiKey,
+  saveAiConfig,
   saveLocalVars,
   saveSettings,
   setRemoteUrl,
   syncNow,
+  testAiConnection,
 } from '../../lib/host';
 import { ALL_HOLIDAYS } from '../../lib/seasonal';
 import type {
+  AiHealthReport,
   AppConfig,
+  LocalApiInfo,
   LocalVars,
   Snapshot,
   SyncDiagnostics,
@@ -47,10 +60,18 @@ interface SettingsTabProps {
   snap: Snapshot;
   t: TranslationDict;
   onRefresh: () => void;
+  focusSection?: 'ai' | null;
+  onFocusSectionHandled?: () => void;
 }
 
-// UX: Dense 2-column hairline settings rows (3-step Sync Readiness + TD1 Join Code + 1-click Clone + Sticky Save Bar).
-export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
+// UX: Dense 2-column hairline settings rows (Sync Readiness + Local AI NDA + Local Agent API + Sticky Save Bar).
+export function SettingsTab({
+  snap,
+  t,
+  onRefresh,
+  focusSection,
+  onFocusSectionHandled,
+}: SettingsTabProps) {
   const [draft, setDraft] = useState<AppConfig>(snap.config);
   const [remoteDraft, setRemoteDraft] = useState(snap.remoteUrl ?? '');
   const [varsState, setVarsState] = useState<LocalVars>({
@@ -85,6 +106,26 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
   const [cloneError, setCloneError] = useState<string | null>(null);
   const [cloneSuccess, setCloneSuccess] = useState(false);
 
+  // Local AI (NDA-safe) state
+  const [aiCodeInput, setAiCodeInput] = useState('');
+  const [aiKeyInput, setAiKeyInput] = useState('');
+  const [aiBusy, setAiBusy] = useState(false);
+  const [aiKeyBusy, setAiKeyBusy] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiCopiedCode, setAiCopiedCode] = useState(false);
+  const [aiNotice, setAiNotice] = useState<string | null>(null);
+  const [aiError, setAiError] = useState<string | null>(null);
+  const [aiHealth, setAiHealth] = useState<AiHealthReport | null>(null);
+
+  // Local Agent API (127.0.0.1) state
+  const [localApiInfo, setLocalApiInfo] = useState<LocalApiInfo | null>(null);
+  const [apiCopiedUrl, setApiCopiedUrl] = useState(false);
+  const [apiCopiedToken, setApiCopiedToken] = useState(false);
+  const [apiCopiedExample, setApiCopiedExample] = useState(false);
+  const [apiRotating, setApiRotating] = useState(false);
+  const [apiNotice, setApiNotice] = useState<string | null>(null);
+  const [apiError, setApiError] = useState<string | null>(null);
+
   const diag: SyncDiagnostics = snap.syncDiagnostics ?? {
     data_dir_valid: snap.dataDirValid,
     has_git_dir: snap.dataDirValid,
@@ -107,6 +148,27 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
   useEffect(() => {
     void getLocalVars().then(setVarsState).catch(() => {});
   }, [snap.config.data_dir]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getLocalApiInfo(false)
+      .then((info) => {
+        if (!cancelled) setLocalApiInfo(info);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [snap.config.local_api_enabled, snap.config.local_api_port, snap.localApiPort]);
+
+  useEffect(() => {
+    if (focusSection === 'ai') {
+      window.setTimeout(() => {
+        document.getElementById('settings-ai')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        onFocusSectionHandled?.();
+      }, 30);
+    }
+  }, [focusSection, onFocusSectionHandled]);
 
   useEffect(() => {
     if (!diag.has_remote) {
@@ -167,6 +229,225 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
   }, [cloneCodeOrUrl, cloneRoleTouched]);
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(snap.config);
+  const isAiDirty = JSON.stringify(draft.ai) !== JSON.stringify(snap.config.ai);
+
+  const hasAiEndpoint = Boolean(
+    draft.ai.lan_base_url?.trim() || draft.ai.wan_base_url?.trim()
+  );
+  const hasNgrokHeader =
+    draft.ai.custom_headers['ngrok-skip-browser-warning'] === '1';
+
+  const setAiField = (patch: Partial<AppConfig['ai']>) => {
+    setDraft((prev) => ({
+      ...prev,
+      ai: { ...prev.ai, ...patch },
+    }));
+  };
+
+  const handleToggleNgrokHeader = (checked: boolean) => {
+    setDraft((prev) => {
+      const nextHeaders = { ...prev.ai.custom_headers };
+      if (checked) {
+        nextHeaders['ngrok-skip-browser-warning'] = '1';
+      } else {
+        delete nextHeaders['ngrok-skip-browser-warning'];
+      }
+      return {
+        ...prev,
+        ai: { ...prev.ai, custom_headers: nextHeaders },
+      };
+    });
+  };
+
+  const handleSaveAiConfig = async () => {
+    setAiBusy(true);
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      await saveAiConfig({
+        ...draft.ai,
+        lan_base_url: draft.ai.lan_base_url?.trim() || null,
+        wan_base_url: draft.ai.wan_base_url?.trim() || null,
+        model: draft.ai.model.trim(),
+        profile_name: draft.ai.profile_name.trim(),
+      });
+      setAiNotice(t.settings.aiSavedConfigOk);
+      onRefresh();
+    } catch (e: unknown) {
+      setAiError(String(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleApplyAiProfileCode = async () => {
+    const trimmed = aiCodeInput.trim();
+    if (!trimmed) return;
+    setAiBusy(true);
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      const info = await parseAiProfileCode(trimmed);
+      const nextAi: AppConfig['ai'] = {
+        ...draft.ai,
+        profile_name: info.profileName,
+        lan_base_url: info.lanBaseUrl,
+        wan_base_url: info.wanBaseUrl,
+        model: info.model,
+        custom_headers: { ...info.customHeaders },
+        private_ai_only: info.privateAiOnly,
+        from_sidecar: false,
+      };
+      setDraft((prev) => ({ ...prev, ai: nextAi }));
+      await saveAiConfig(nextAi);
+      setAiCodeInput('');
+      setAiNotice(t.settings.aiAppliedCodeOk);
+      onRefresh();
+    } catch (e: unknown) {
+      setAiError(String(e));
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const handleExportAiProfileCode = async () => {
+    setAiError(null);
+    try {
+      if (isAiDirty) {
+        await saveAiConfig({
+          ...draft.ai,
+          lan_base_url: draft.ai.lan_base_url?.trim() || null,
+          wan_base_url: draft.ai.wan_base_url?.trim() || null,
+        });
+        onRefresh();
+      }
+      const info = await exportAiProfileCode();
+      const ok = await copyToClipboard(info.code);
+      if (ok) {
+        setAiCopiedCode(true);
+        window.setTimeout(() => setAiCopiedCode(false), 2000);
+      }
+    } catch (e: unknown) {
+      setAiError(String(e));
+    }
+  };
+
+  const handleSaveAiKey = async () => {
+    const trimmed = aiKeyInput.trim();
+    if (!trimmed) return;
+    setAiKeyBusy(true);
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      await saveAiApiKey(trimmed);
+      setAiKeyInput('');
+      setAiNotice(t.settings.aiKeySavedNotice);
+      onRefresh();
+    } catch (e: unknown) {
+      setAiError(String(e));
+    } finally {
+      setAiKeyBusy(false);
+    }
+  };
+
+  const handleClearAiKey = async () => {
+    setAiKeyBusy(true);
+    setAiError(null);
+    setAiNotice(null);
+    try {
+      await clearAiApiKey();
+      setAiNotice(t.settings.aiKeyClearedNotice);
+      onRefresh();
+    } catch (e: unknown) {
+      setAiError(String(e));
+    } finally {
+      setAiKeyBusy(false);
+    }
+  };
+
+  const handleTestAiConnection = async () => {
+    setAiTesting(true);
+    setAiError(null);
+    try {
+      if (isAiDirty) {
+        await saveAiConfig({
+          ...draft.ai,
+          lan_base_url: draft.ai.lan_base_url?.trim() || null,
+          wan_base_url: draft.ai.wan_base_url?.trim() || null,
+          model: draft.ai.model.trim(),
+          profile_name: draft.ai.profile_name.trim(),
+        });
+        onRefresh();
+      }
+      const rep = await testAiConnection();
+      setAiHealth(rep);
+    } catch (e: unknown) {
+      setAiError(String(e));
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const activeApiBaseUrl = localApiInfo?.baseUrl ?? snap.localApiBaseUrl;
+  const activeApiDiscoveryPath =
+    localApiInfo?.discoveryPath ?? snap.localApiDiscoveryPath;
+  const localApiExampleSnippet = [
+    '$api = Get-Content "$env:LOCALAPPDATA\\TaskDock\\local-api.json" | ConvertFrom-Json',
+    '$hdr = @{ Authorization = "Bearer $($api.token)" }',
+    'Invoke-RestMethod "$($api.base_url)/summary" -Headers $hdr',
+    '',
+    `curl -H "Authorization: Bearer <TOKEN>" "${activeApiBaseUrl ?? 'http://127.0.0.1:47821/v1'}/summary"`,
+  ].join('\n');
+
+  const handleCopyApiUrl = async () => {
+    if (!activeApiBaseUrl) return;
+    const ok = await copyToClipboard(activeApiBaseUrl);
+    if (ok) {
+      setApiCopiedUrl(true);
+      window.setTimeout(() => setApiCopiedUrl(false), 2000);
+    }
+  };
+
+  const handleCopyApiToken = async () => {
+    setApiError(null);
+    try {
+      const info = await getLocalApiInfo(true);
+      setLocalApiInfo({ ...info, token: null });
+      if (info.token) {
+        const ok = await copyToClipboard(info.token);
+        if (ok) {
+          setApiCopiedToken(true);
+          window.setTimeout(() => setApiCopiedToken(false), 2000);
+        }
+      }
+    } catch (e: unknown) {
+      setApiError(String(e));
+    }
+  };
+
+  const handleRotateApiToken = async () => {
+    setApiRotating(true);
+    setApiError(null);
+    setApiNotice(null);
+    try {
+      const info = await rotateLocalApiToken();
+      setLocalApiInfo({ ...info, token: null });
+      setApiNotice(t.settings.localApiTokenRotated);
+      onRefresh();
+    } catch (e: unknown) {
+      setApiError(String(e));
+    } finally {
+      setApiRotating(false);
+    }
+  };
+
+  const handleCopyApiExample = async () => {
+    const ok = await copyToClipboard(localApiExampleSnippet);
+    if (ok) {
+      setApiCopiedExample(true);
+      window.setTimeout(() => setApiCopiedExample(false), 2000);
+    }
+  };
 
   const handleSaveSettings = async () => {
     setErrorMsg(null);
@@ -700,7 +981,496 @@ export function SettingsTab({ snap, t, onRefresh }: SettingsTabProps) {
         )}
       </section>
 
-      {/* 2. Appearance, INS Mode & Vietnamese Seasonal UI */}
+      {/* 2. Private / Local AI (NDA-Safe Smart Task Intake) */}
+      <section
+        id="settings-ai"
+        data-ai-settings-section="true"
+        className="td-surface td-border overflow-hidden rounded-md border"
+      >
+        <div className="td-border td-surface-subtle flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <Cpu className="td-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <h3 className="text-[11px] font-semibold uppercase tracking-wide">
+                {t.settings.aiSection}
+              </h3>
+            </div>
+            <p className="td-muted mt-0.5 text-[11px]">{t.settings.aiNote}</p>
+          </div>
+          <button
+            type="button"
+            data-ai-test-btn="true"
+            disabled={aiTesting || !hasAiEndpoint}
+            onClick={() => void handleTestAiConnection()}
+            className="td-cta inline-flex shrink-0 items-center gap-1.5 rounded px-2.5 py-1 text-[11px] font-semibold disabled:opacity-40"
+          >
+            <Wifi className={`h-3 w-3 ${aiTesting ? 'animate-pulse' : ''}`} aria-hidden="true" />
+            {aiTesting ? t.settings.aiTestingBtn : t.settings.aiTestBtn}
+          </button>
+        </div>
+
+        {/* Status Badges Strip */}
+        <div className="td-border flex flex-wrap items-center gap-2 border-b px-3.5 py-2 text-[11px]">
+          {draft.ai.from_sidecar && (
+            <span className="inline-flex items-center gap-1 rounded border border-blue-500/35 bg-blue-50 px-2 py-0.5 font-medium text-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
+              <CheckCircle2 className="h-3 w-3 shrink-0" aria-hidden="true" />
+              {t.settings.aiBadgeSidecar}
+            </span>
+          )}
+          <span
+            data-dpapi-badge="true"
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-medium ${
+              snap.aiHasApiKey
+                ? 'border-emerald-500/35 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-amber-500/45 bg-amber-50 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100'
+            }`}
+          >
+            {snap.aiHasApiKey ? (
+              <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+            ) : (
+              <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+            )}
+            {snap.aiHasApiKey ? t.settings.aiBadgeKeySaved : t.settings.aiBadgeKeyMissing}
+          </span>
+          <span
+            className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-medium ${
+              draft.ai.private_ai_only
+                ? 'border-emerald-500/35 bg-emerald-50 text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200'
+                : 'border-amber-500/45 bg-amber-50 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100'
+            }`}
+          >
+            {draft.ai.private_ai_only
+              ? t.settings.aiBadgePrivateOnly
+              : t.settings.aiBadgeCustomCloud}
+          </span>
+        </div>
+
+        <div className="space-y-3 p-3.5">
+          {aiNotice && (
+            <div
+              role="status"
+              className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-700 dark:text-emerald-300"
+            >
+              {aiNotice}
+            </div>
+          )}
+
+          {aiError && (
+            <ErrorCard3Part
+              title={t.common.errorTitle}
+              cause={aiError}
+              actionLabel={t.common.close}
+              onAction={() => setAiError(null)}
+            />
+          )}
+
+          {/* Profile code TDAI1:... Import & Export */}
+          <div>
+            <label className="td-muted mb-1 block text-[11px] font-semibold">
+              {t.settings.aiProfileCodeLabel}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={aiCodeInput}
+                onChange={(e) => setAiCodeInput(e.target.value)}
+                placeholder={t.settings.aiProfileCodePlaceholder}
+                className="td-border min-w-0 flex-1 rounded border bg-transparent px-2.5 py-1 font-mono text-[11px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={aiBusy || !aiCodeInput.trim()}
+                onClick={() => void handleApplyAiProfileCode()}
+                className="td-border shrink-0 rounded border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+              >
+                {t.settings.aiApplyCodeBtn}
+              </button>
+              <button
+                type="button"
+                disabled={!hasAiEndpoint}
+                onClick={() => void handleExportAiProfileCode()}
+                className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+              >
+                {aiCopiedCode ? (
+                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+                {aiCopiedCode ? t.settings.aiExportedCode : t.settings.aiExportCodeBtn}
+              </button>
+            </div>
+          </div>
+
+          {/* Endpoint & Model Configuration */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">
+                {t.settings.aiProfileNameLabel}
+              </label>
+              <input
+                type="text"
+                value={draft.ai.profile_name}
+                onChange={(e) => setAiField({ profile_name: e.target.value })}
+                placeholder={t.settings.aiProfileNamePlaceholder}
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 text-[11.5px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">
+                {t.settings.aiModelLabel}
+              </label>
+              <input
+                type="text"
+                value={draft.ai.model}
+                onChange={(e) => setAiField({ model: e.target.value })}
+                placeholder={t.settings.aiModelPlaceholder}
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono text-[11.5px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">
+                {t.settings.aiLanUrlLabel}
+              </label>
+              <input
+                type="text"
+                value={draft.ai.lan_base_url ?? ''}
+                onChange={(e) =>
+                  setAiField({ lan_base_url: e.target.value.trim() ? e.target.value : null })
+                }
+                placeholder={t.settings.aiLanUrlPlaceholder}
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono text-[11px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+              />
+            </div>
+            <div>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">
+                {t.settings.aiWanUrlLabel}
+              </label>
+              <input
+                type="text"
+                value={draft.ai.wan_base_url ?? ''}
+                onChange={(e) =>
+                  setAiField({ wan_base_url: e.target.value.trim() ? e.target.value : null })
+                }
+                placeholder={t.settings.aiWanUrlPlaceholder}
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono text-[11px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1.5 text-[11.5px]">
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={hasNgrokHeader}
+                  onChange={(e) => handleToggleNgrokHeader(e.target.checked)}
+                />
+                <span>{t.settings.aiNgrokHeaderLabel}</span>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={draft.ai.private_ai_only}
+                  onChange={(e) => setAiField({ private_ai_only: e.target.checked })}
+                />
+                <span className="font-medium">{t.settings.aiPrivateOnlyLabel}</span>
+              </label>
+            </div>
+            <button
+              type="button"
+              disabled={aiBusy || !isAiDirty}
+              onClick={() => void handleSaveAiConfig()}
+              className="td-border inline-flex shrink-0 items-center gap-1.5 rounded border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+            >
+              <Save className="h-3 w-3" aria-hidden="true" />
+              {t.settings.aiSaveConfigBtn}
+            </button>
+          </div>
+
+          {/* Personal DPAPI API Key (write-only) */}
+          <div className="td-border space-y-1.5 border-t pt-3">
+            <label className="td-muted block text-[11px] font-semibold">
+              {t.settings.aiKeyLabel}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="password"
+                autoComplete="off"
+                value={aiKeyInput}
+                onChange={(e) => setAiKeyInput(e.target.value)}
+                placeholder={
+                  snap.aiHasApiKey
+                    ? t.settings.aiKeyReplacePlaceholder
+                    : t.settings.aiKeyPlaceholder
+                }
+                className="td-border min-w-0 flex-1 rounded border bg-transparent px-2.5 py-1 font-mono text-[11px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={aiKeyBusy || !aiKeyInput.trim()}
+                onClick={() => void handleSaveAiKey()}
+                className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+              >
+                <KeyRound className="h-3 w-3" aria-hidden="true" />
+                {t.settings.aiSaveKeyBtn}
+              </button>
+              <button
+                type="button"
+                disabled={aiKeyBusy || !snap.aiHasApiKey}
+                onClick={() => void handleClearAiKey()}
+                className="shrink-0 rounded border border-red-500/40 px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-500/10 disabled:opacity-40 dark:text-red-300"
+              >
+                {t.settings.aiClearKeyBtn}
+              </button>
+            </div>
+            <p className="td-muted text-[10.5px]">{t.settings.aiKeyHint}</p>
+          </div>
+
+          {/* Live AI Connection Test Result */}
+          {aiHealth && (
+            <div data-ai-health-result="true" className="pt-1">
+              {aiHealth.ok ? (
+                <div
+                  role="status"
+                  className="space-y-1 rounded border border-emerald-500/40 bg-emerald-50 px-3 py-2 text-[11.5px] text-emerald-950 dark:bg-emerald-950/50 dark:text-emerald-100"
+                >
+                  <div className="flex flex-wrap items-center gap-2 font-mono text-[11px]">
+                    <CheckCircle2
+                      className="h-3.5 w-3.5 shrink-0 text-emerald-700 dark:text-emerald-400"
+                      aria-hidden="true"
+                    />
+                    <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-white">
+                      {aiHealth.endpointKind.toUpperCase()}
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {t.settings.aiLatencyLabel}: {aiHealth.latencyMs} ms
+                    </span>
+                    <span>
+                      · {aiHealth.modelFound ? t.settings.aiModelReady : t.settings.aiModelNotFound}
+                    </span>
+                    {aiHealth.requestId && (
+                      <span className="opacity-80">· {aiHealth.requestId}</span>
+                    )}
+                  </div>
+                  <div>
+                    {snap.config.lang === 'vi' ? aiHealth.messageVi : aiHealth.messageEn}
+                  </div>
+                </div>
+              ) : (
+                <ErrorCard3Part
+                  title={t.settings.aiTestErrorTitle}
+                  cause={`${snap.config.lang === 'vi' ? aiHealth.messageVi : aiHealth.messageEn}${
+                    aiHealth.requestId ? ` (${aiHealth.requestId})` : ''
+                  }`}
+                  actionLabel={t.common.retry}
+                  onAction={() => void handleTestAiConnection()}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* 3. Local Agent API (127.0.0.1) */}
+      <section
+        id="settings-local-api"
+        data-local-api-section="true"
+        className="td-surface td-border overflow-hidden rounded-md border"
+      >
+        <div className="td-border td-surface-subtle flex flex-wrap items-center justify-between gap-2 border-b px-3.5 py-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <Terminal className="td-muted h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <h3 className="text-[11px] font-semibold uppercase tracking-wide">
+                {t.settings.localApiSection}
+              </h3>
+            </div>
+            <p className="td-muted mt-0.5 text-[11px]">{t.settings.localApiNote}</p>
+          </div>
+          <span
+            data-local-api-security-badge="true"
+            className="inline-flex shrink-0 items-center gap-1 rounded border border-emerald-500/35 bg-emerald-50 px-2 py-0.5 font-mono text-[10.5px] font-medium text-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-200"
+          >
+            <ShieldCheck className="h-3 w-3 shrink-0" aria-hidden="true" />
+            {t.settings.localApiSecurityBadge}
+          </span>
+        </div>
+
+        <div className="space-y-3 p-3.5">
+          {apiNotice && (
+            <div
+              role="status"
+              className="rounded border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 font-medium text-emerald-700 dark:text-emerald-300"
+            >
+              {apiNotice}
+            </div>
+          )}
+
+          {apiError && (
+            <ErrorCard3Part
+              title={t.common.errorTitle}
+              cause={apiError}
+              actionLabel={t.common.close}
+              onAction={() => setApiError(null)}
+            />
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="flex items-center sm:col-span-2">
+              <label className="flex cursor-pointer items-center gap-2 text-[11.5px]">
+                <input
+                  type="checkbox"
+                  checked={draft.local_api_enabled}
+                  onChange={(e) =>
+                    setDraft({ ...draft, local_api_enabled: e.target.checked })
+                  }
+                />
+                <span className="font-medium">{t.settings.localApiEnableLabel}</span>
+              </label>
+            </div>
+            <div>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">
+                {t.settings.localApiPortLabel}
+              </label>
+              <input
+                type="number"
+                min={1024}
+                max={65535}
+                value={draft.local_api_port}
+                onChange={(e) =>
+                  setDraft({
+                    ...draft,
+                    local_api_port: Math.max(1024, Math.min(65535, Number(e.target.value) || 47821)),
+                  })
+                }
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="td-border grid grid-cols-1 gap-2.5 border-t pt-3 sm:grid-cols-2">
+            <div>
+              <div className="td-muted mb-1 flex items-center gap-1.5 text-[11px] font-semibold">
+                <span
+                  className={`h-2 w-2 rounded-full ${
+                    localApiInfo?.running ?? !!activeApiBaseUrl
+                      ? 'bg-emerald-500'
+                      : 'bg-slate-400'
+                  }`}
+                />
+                <span>
+                  {t.settings.localApiBaseUrlLabel} (
+                  {localApiInfo?.running ?? !!activeApiBaseUrl
+                    ? t.settings.localApiStatusRunning
+                    : t.settings.localApiStatusStopped}
+                  )
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <code className="td-surface-subtle td-border min-w-0 flex-1 select-all truncate rounded border px-2 py-1 font-mono text-[11px]">
+                  {activeApiBaseUrl ?? '—'}
+                </code>
+                <button
+                  type="button"
+                  disabled={!activeApiBaseUrl}
+                  onClick={() => void handleCopyApiUrl()}
+                  className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                >
+                  {apiCopiedUrl ? (
+                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {apiCopiedUrl ? t.settings.localApiCopiedUrl : t.settings.localApiCopyUrlBtn}
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="td-muted mb-1 text-[11px] font-semibold">
+                {t.settings.localApiDiscoveryLabel}
+              </div>
+              <code className="td-surface-subtle td-border block w-full select-all truncate rounded border px-2 py-1 font-mono text-[11px]">
+                {activeApiDiscoveryPath}
+              </code>
+            </div>
+          </div>
+
+          {/* Masked Token Preview + Copy Token / Rotate Token */}
+          <div>
+            <div className="td-muted mb-1 text-[11px] font-semibold">
+              {t.settings.localApiTokenLabel}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <code
+                data-local-api-token-preview="true"
+                className="td-surface-subtle td-border min-w-0 flex-1 truncate rounded border px-2.5 py-1 font-mono text-[11px]"
+              >
+                {localApiInfo?.tokenPreview || '—'}
+              </code>
+              <button
+                type="button"
+                disabled={!localApiInfo?.running && !activeApiBaseUrl}
+                onClick={() => void handleCopyApiToken()}
+                className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+              >
+                {apiCopiedToken ? (
+                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <Copy className="h-3 w-3" aria-hidden="true" />
+                )}
+                {apiCopiedToken
+                  ? t.settings.localApiCopiedToken
+                  : t.settings.localApiCopyTokenBtn}
+              </button>
+              <button
+                type="button"
+                disabled={apiRotating}
+                onClick={() => void handleRotateApiToken()}
+                className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${apiRotating ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {apiRotating
+                  ? t.settings.localApiRotatingToken
+                  : t.settings.localApiRotateTokenBtn}
+              </button>
+            </div>
+          </div>
+
+          {/* Collapsible PowerShell / curl Agent Call Example */}
+          <details className="td-border rounded border">
+            <summary className="td-muted cursor-pointer select-none px-2.5 py-1.5 text-[11px] font-medium hover:text-[color:var(--td-text)]">
+              {t.settings.localApiExamplesToggle}
+            </summary>
+            <div className="td-border space-y-2 border-t p-2.5">
+              <pre className="td-surface-subtle td-border overflow-x-auto rounded border p-2 font-mono text-[10.5px] leading-relaxed">
+                {localApiExampleSnippet}
+              </pre>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyApiExample()}
+                  className="td-border inline-flex items-center gap-1 rounded border px-2 py-1 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                >
+                  {apiCopiedExample ? (
+                    <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  {apiCopiedExample
+                    ? t.settings.localApiCopiedExample
+                    : t.settings.localApiCopyExampleBtn}
+                </button>
+              </div>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      {/* 4. Appearance, INS Mode & Vietnamese Seasonal UI */}
       <section className="td-surface td-border overflow-hidden rounded-md border">
         <div className="td-border td-surface-subtle border-b px-3.5 py-2">
           <h3 className="text-[11px] font-semibold uppercase tracking-wide">

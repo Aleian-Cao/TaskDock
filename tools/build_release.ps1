@@ -8,20 +8,20 @@
     ZIP archive, and writes SHA256SUMS.txt into dist-release\v<Version>\.
 
 .PARAMETER Version
-    Semantic release version string (default: "0.2.0").
+    Semantic release version string (default: "0.3.0").
 
 .PARAMETER SkipTests
     Skip npm typecheck/test/build and cargo test checks (still builds web/dist if missing).
 
 .EXAMPLE
-    .\tools\build_release.ps1 -Version "0.2.0"
+    .\tools\build_release.ps1 -Version "0.3.0"
 
 .EXAMPLE
-    .\tools\build_release.ps1 -Version "0.2.0" -SkipTests
+    .\tools\build_release.ps1 -Version "0.3.0" -SkipTests
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.2.0",
+    [string]$Version = "0.3.0",
     [switch]$SkipTests = $false
 )
 

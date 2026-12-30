@@ -1,5 +1,8 @@
+pub mod ai_intake;
 pub mod config;
 pub mod db;
+pub mod dpapi;
+pub mod local_api;
 pub mod mirror;
 pub mod models;
 pub mod presets;
