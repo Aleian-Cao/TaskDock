@@ -1,0 +1,30 @@
+[package]
+name = "taskdock"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "TaskDock — Windows taskbar-pinned todo manager and Zero-LLM recurring task runner"
+
+[lib]
+name = "taskdock_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[[bin]]
+name = "TaskDock"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+chrono = { version = "0.4", features = ["serde"] }
+chrono-tz = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+taskdock-core = { path = "../crates/taskdock-core" }
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-notification = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+

@@ -1,0 +1,214 @@
+export type Priority = 'high' | 'normal' | 'low';
+export type TodoStatus = 'open' | 'done' | 'archived';
+export type JobKind = 'zero_llm_script' | 'reminder_only' | 'composite';
+export type RiskTier = 'G1' | 'G2';
+export type RunTrigger = 'scheduled' | 'manual' | 'catch_up' | 'cli';
+export type RunStatus =
+  | 'running'
+  | 'success'
+  | 'failed'
+  | 'stopped_by_user'
+  | 'missed'
+  | 'skipped_host'
+  | 'reminder_ready'
+  | 'dismissed';
+
+export type SyncStatusCode =
+  | 'SYNCED'
+  | 'NO_CHANGES'
+  | 'LOCAL_ONLY_NO_REMOTE'
+  | 'SKIPPED_USER_STAGED'
+  | 'BLOCKED_SECRET'
+  | 'BLOCKED_HOOK'
+  | 'BLOCKED_CONFLICT'
+  | 'GIT_ERROR';
+
+export interface Cluster {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  color: string;
+  sort_order: number;
+  updated_at_utc: string;
+  updated_by_host: string;
+  deleted_at_utc: string | null;
+}
+
+export interface TodoItem {
+  id: string;
+  cluster_id: string;
+  title: string;
+  notes: string;
+  priority: Priority;
+  status: TodoStatus;
+  due_date: string | null;
+  due_time_vn: string | null;
+  source_job_id: string | null;
+  sort_order: number;
+  created_at_utc: string;
+  completed_at_utc: string | null;
+  updated_at_utc: string;
+  updated_by_host: string;
+  deleted_at_utc: string | null;
+}
+
+export type JobSchedule =
+  | { type: 'daily'; hour: number; minute: number }
+  | { type: 'weekly'; weekdays: number[]; hour: number; minute: number }
+  | { type: 'monthly'; day_of_month: number; hour: number; minute: number };
+
+export interface JobAction {
+  command: string | null;
+  args: string[];
+  working_dir: string | null;
+  timeout_secs: number;
+  copy_prompt: string | null;
+  open_path: string | null;
+}
+
+export interface JobDef {
+  id: string;
+  slug: string;
+  name: string;
+  description: string;
+  cluster_id: string | null;
+  enabled: boolean;
+  timezone: string;
+  schedule: JobSchedule;
+  kind: JobKind;
+  risk_tier: RiskTier;
+  auto_run: boolean;
+  allowed_hosts: string[];
+  create_todo_on_trigger: boolean;
+  todo_title_template: string | null;
+  action: JobAction;
+  last_triggered_slot: string | null;
+  last_run_at_utc: string | null;
+  last_run_status: string | null;
+  snoozed_until_utc: string | null;
+  updated_at_utc: string;
+  updated_by_host: string;
+  deleted_at_utc: string | null;
+}
+
+export interface JobNextInfo {
+  job_id: string;
+  next_run_utc: string | null;
+  next_run_vn: string | null;
+  next_run_local: string | null;
+  host_allowed: boolean;
+  is_missed: boolean;
+  missed_slot_key: string | null;
+}
+
+export interface RunRecord {
+  id: string;
+  job_id: string;
+  job_name: string;
+  slot_key: string | null;
+  trigger: RunTrigger;
+  status: RunStatus;
+  started_at_utc: string;
+  ended_at_utc: string | null;
+  duration_ms: number;
+  summary_vi: string;
+  summary_en: string;
+  exit_code: number | null;
+  log_excerpt: string;
+  host_name: string;
+}
+
+export interface UndoEntry {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  action: string;
+  prev_json: string;
+  label_vi: string;
+  label_en: string;
+  created_at_utc: string;
+}
+
+export interface DashboardCounts {
+  overdue: number;
+  due_today: number;
+  upcoming: number;
+  done_today: number;
+  total_open: number;
+  missed_jobs: number;
+  running_jobs: number;
+  reminder_ready: number;
+}
+
+export interface AppConfig {
+  data_dir: string | null;
+  machine_role: string;
+  machine_name: string;
+  theme: 'dark' | 'light' | 'system';
+  lang: 'vi' | 'en';
+  dock_mode: 'taskbar_left' | 'bottom_right';
+  pill_offset_x: number;
+  hide_on_fullscreen: boolean;
+  autostart: boolean;
+  hotkey: string;
+  sync_debounce_secs: number;
+  toast_enabled: boolean;
+  pill_visible: boolean;
+}
+
+export interface LocalVars {
+  machine_role: string;
+  machine_name: string;
+  vars: Record<string, string>;
+}
+
+export interface SyncReport {
+  provider: string;
+  status: SyncStatusCode;
+  message_vi: string;
+  message_en: string;
+  detail: string;
+  files_committed: number;
+  imported_clusters: number;
+  imported_todos: number;
+  imported_jobs: number;
+  imported_runs: number;
+  timestamp_utc: string;
+}
+
+export interface Snapshot {
+  counts: DashboardCounts;
+  clusters: Cluster[];
+  todos: TodoItem[];
+  jobs: JobDef[];
+  jobNext: JobNextInfo[];
+  runs: RunRecord[];
+  missedRuns: RunRecord[];
+  activeRunIds: string[];
+  config: AppConfig;
+  remoteUrl: string | null;
+  lastSync: SyncReport | null;
+  nowVn: string;
+  nowLocal: string;
+  todayVn: string;
+  shortcutWarning: string | null;
+  dataDirValid: boolean;
+}
+
+export interface RunLogEvent {
+  runId: string;
+  jobId: string;
+  stream: string;
+  line: string;
+}
+
+export interface UiAlert {
+  id: string;
+  kind: string;
+  jobId: string | null;
+  runId: string | null;
+  title: string;
+  body: string;
+}
+

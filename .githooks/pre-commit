@@ -1,0 +1,9 @@
+#!/bin/sh
+if command -v python >/dev/null 2>&1 && python --version >/dev/null 2>&1; then
+  exec python .githooks/pre_commit.py
+elif command -v python3 >/dev/null 2>&1 && python3 --version >/dev/null 2>&1; then
+  exec python3 .githooks/pre_commit.py
+else
+  echo "PRE-COMMIT BLOCKED: working python interpreter not found." >&2
+  exit 1
+fi
