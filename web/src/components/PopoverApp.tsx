@@ -1,9 +1,6 @@
 import {
-  Bell,
-  CalendarClock,
   Check,
   CheckCircle2,
-  Clock,
   Copy,
   FolderOpen,
   Maximize2,
@@ -13,7 +10,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getDict } from '../i18n';
-import { addDaysToIsoDate, formatShortTimestamp } from '../lib/format';
+import { addDaysToIsoDate, formatShortDue, formatShortTimestamp } from '../lib/format';
 import {
   ackReminder,
   catchUpRuns,
@@ -36,7 +33,14 @@ import { ConfirmG2Dialog } from './ui/ConfirmG2Dialog';
 import { ErrorCard3Part } from './ui/ErrorCard3Part';
 import { UndoToast } from './ui/UndoToast';
 
-// UX: Popover answers "What needs attention today?" ordered: Missed -> Reminders -> Overdue -> Today.
+function formatSlotKey(slotKey: string | null): string {
+  if (!slotKey) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})-(\w+)$/.exec(slotKey);
+  if (!m) return slotKey;
+  return `${m[3]}/${m[2]} ${m[4]} ${m[5]}`;
+}
+
+// UX: High-density quick drawer. Hairline separators (no nested cards) keep Missed + Reminders + Urgent visible without clipping.
 export function PopoverApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,7 +76,6 @@ export function PopoverApp() {
     return () => un();
   }, []);
 
-  // Anti-accidental-dismiss: lock blur dismissal while G2 dialog is open or user is typing.
   useEffect(() => {
     const locked = batchOpen || inputFocused || quickTitle.trim().length > 0;
     void setPopoverDismissLock(locked);
@@ -102,16 +105,18 @@ export function PopoverApp() {
   const reminders = (snap?.runs ?? []).filter((r) => r.status === 'reminder_ready');
   const todayVn = snap?.todayVn ?? '9999-12-31';
   const urgentTodos = (snap?.todos ?? [])
-    .filter((item) => !item.deleted_at_utc && item.status === 'open' && item.due_date && item.due_date <= todayVn)
+    .filter(
+      (item) =>
+        !item.deleted_at_utc && item.status === 'open' && item.due_date && item.due_date <= todayVn
+    )
     .sort((a, b) => (a.due_date ?? '').localeCompare(b.due_date ?? ''));
 
   const handleQuickAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     const title = quickTitle.trim();
     if (!title || !snap) return;
-    const defaultCluster = snap.clusters[0]?.id ?? 'default';
     await saveTodo({
-      clusterId: defaultCluster,
+      clusterId: snap.clusters[0]?.id ?? 'default',
       title,
       dueDate: snap.todayVn,
       priority: 'normal',
@@ -128,8 +133,7 @@ export function PopoverApp() {
 
   const handleMoveTomorrow = async (todoId: string) => {
     if (!snap) return;
-    const nextDay = addDaysToIsoDate(snap.todayVn, 1);
-    const entry = await deferTodo(todoId, nextDay);
+    const entry = await deferTodo(todoId, addDaysToIsoDate(snap.todayVn, 1));
     setUndo(entry);
     refresh();
   };
@@ -145,9 +149,7 @@ export function PopoverApp() {
     const ids = Object.entries(selectedMissed)
       .filter(([, checked]) => checked)
       .map(([id]) => id);
-    if (ids.length > 0) {
-      await catchUpRuns(ids);
-    }
+    if (ids.length > 0) await catchUpRuns(ids);
     setBatchOpen(false);
     refresh();
   };
@@ -164,285 +166,295 @@ export function PopoverApp() {
   const selectedCount = Object.values(selectedMissed).filter(Boolean).length;
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden rounded-lg border border-slate-300 bg-white text-slate-900 shadow-xl dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-      {/* Header */}
-      <div className="flex items-center justify-between border-b border-slate-200 px-3.5 py-2.5 dark:border-slate-800">
+    <div className="td-surface flex h-full w-full flex-col overflow-hidden rounded-lg border text-[#14181f] shadow-lg dark:text-[#e6e9ef]">
+      {/* Compact single-line header + inline status counts */}
+      <div className="td-border flex items-center justify-between gap-2 border-b px-3 py-2">
         <div className="min-w-0">
-          <h1 className="truncate text-sm font-semibold">{t.popover.title}</h1>
-          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-            {snap ? `${snap.nowVn} · ${snap.nowLocal}` : t.common.loading}
-          </p>
+          <div className="flex items-baseline gap-2">
+            <h1 className="truncate text-[13px] font-semibold">{t.popover.title}</h1>
+          </div>
+          {snap && (
+            <div className="td-muted mt-0.5 space-y-0.5 font-mono text-[10px] tabular-nums">
+              <div>
+                {snap.nowVn} · {snap.nowLocal}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-1.5">
+                <span className={snap.counts.missed_jobs > 0 ? 'font-semibold text-amber-600 dark:text-amber-400' : ''}>
+                  {snap.counts.missed_jobs} {t.counts.missed.toLowerCase()}
+                </span>
+                <span>·</span>
+                <span className={snap.counts.overdue > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''}>
+                  {snap.counts.overdue} {t.counts.overdue.toLowerCase()}
+                </span>
+                <span>·</span>
+                <span>
+                  {snap.counts.due_today} {t.counts.today.toLowerCase()}
+                </span>
+                <span>·</span>
+                <span>
+                  {snap.counts.done_today} {t.counts.doneToday.toLowerCase()}
+                </span>
+              </div>
+            </div>
+          )}
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-0.5">
           <button
             type="button"
             onClick={() => void showMain()}
             aria-label={t.popover.expandMain}
             title={t.popover.expandMain}
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
           >
-            <Maximize2 className="h-4 w-4" aria-hidden="true" />
+            <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
             onClick={() => void hidePopover()}
             aria-label={t.popover.hidePopover}
             title={t.popover.hidePopover}
-            className="rounded-md p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>
       </div>
 
-      {/* State-separated counters */}
-      {snap && (
-        <div className="grid grid-cols-4 gap-1 border-b border-slate-200 bg-slate-50 px-3 py-2 text-center dark:border-slate-800 dark:bg-slate-950/50">
-          <div>
-            <div className="font-mono text-xs font-bold tabular-nums text-amber-600 dark:text-amber-400">
-              {snap.counts.missed_jobs}
-            </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">{t.counts.missed}</div>
-          </div>
-          <div>
-            <div className="font-mono text-xs font-bold tabular-nums text-red-600 dark:text-red-400">
-              {snap.counts.overdue}
-            </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">{t.counts.overdue}</div>
-          </div>
-          <div>
-            <div className="font-mono text-xs font-bold tabular-nums text-sky-600 dark:text-sky-400">
-              {snap.counts.due_today}
-            </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">{t.counts.today}</div>
-          </div>
-          <div>
-            <div className="font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">
-              {snap.counts.done_today}
-            </div>
-            <div className="text-[10px] text-slate-500 dark:text-slate-400">{t.counts.doneToday}</div>
-          </div>
-        </div>
-      )}
-
-      {/* Body */}
-      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+      {/* Dense hairline body */}
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {!snap && !error && (
-          <div className="space-y-2" aria-busy="true">
-            {[1, 2, 3].map((i) => (
-              <div
-                key={i}
-                className="h-12 animate-pulse rounded-md bg-slate-200 dark:bg-slate-800"
-              />
+          <div className="space-y-2 p-3" aria-busy="true">
+            {[1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-8 animate-pulse rounded bg-slate-200/70 dark:bg-slate-800/70" />
             ))}
           </div>
         )}
 
         {error && (
-          <ErrorCard3Part
-            title={t.common.errorTitle}
-            cause={error}
-            actionLabel={t.common.retry}
-            onAction={refresh}
-          />
+          <div className="p-3">
+            <ErrorCard3Part
+              title={t.common.errorTitle}
+              cause={error}
+              actionLabel={t.common.retry}
+              onAction={refresh}
+            />
+          </div>
         )}
 
+        {/* Missed runs (left amber bar, no heavy filled box) */}
         {snap && missed.length > 0 && (
-          <section aria-labelledby="sec-missed" className="space-y-1.5">
-            <div className="flex items-center justify-between">
+          <section aria-labelledby="sec-missed" className="td-border border-b">
+            <div className="flex items-center justify-between px-3 pb-1 pt-2">
               <h2
                 id="sec-missed"
-                className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400"
+                className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400"
               >
-                <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
                 {t.popover.missedSection} ({missed.length})
               </h2>
               {missed.length >= 2 && (
                 <button
                   type="button"
                   onClick={handleOpenBatch}
-                  className="text-[11px] font-semibold text-sky-600 hover:underline dark:text-sky-400"
+                  className="text-[11px] font-medium underline-offset-2 hover:underline"
                 >
                   {t.popover.catchUpBatch}
                 </button>
               )}
             </div>
-            {missed.map((r) => (
-              <div
-                key={r.id}
-                className="rounded-md border border-amber-300 bg-amber-50 p-2.5 text-xs dark:border-amber-800/70 dark:bg-amber-950/40"
-              >
-                <div className="font-semibold text-amber-950 dark:text-amber-100">{r.job_name}</div>
-                <div className="mt-0.5 text-[11px] text-amber-800 dark:text-amber-200/90">
-                  {lang === 'vi' ? r.summary_vi : r.summary_en}
-                </div>
-                <div className="mt-2 flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void catchUpRuns([r.id]).then(refresh)}
-                    className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-700"
-                  >
-                    <Play className="h-3 w-3" aria-hidden="true" />
-                    {t.popover.catchUpOne}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void dismissMissed(r.id).then(refresh)}
-                    className="rounded-md border border-amber-300 bg-white px-2 py-1 text-[11px] font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-slate-900 dark:text-amber-200"
-                  >
-                    {t.popover.skipOnce}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </section>
-        )}
-
-        {snap && reminders.length > 0 && (
-          <section aria-labelledby="sec-rem" className="space-y-1.5">
-            <h2
-              id="sec-rem"
-              className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-700 dark:text-sky-400"
-            >
-              <Bell className="h-3.5 w-3.5" aria-hidden="true" />
-              {t.popover.reminderSection} ({reminders.length})
-            </h2>
-            {reminders.map((r) => {
-              const job = snap.jobs.find((j) => j.id === r.job_id);
-              return (
-                <div
-                  key={r.id}
-                  className="rounded-md border border-sky-200 bg-sky-50 p-2.5 text-xs dark:border-sky-800/70 dark:bg-sky-950/40"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <span className="font-semibold text-sky-950 dark:text-sky-100">{r.job_name}</span>
-                    <span className="shrink-0 font-mono text-[10px] text-sky-700 dark:text-sky-300">
-                      {formatShortTimestamp(r.started_at_utc, lang)}
+            <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+              {missed.map((r) => (
+                <div key={r.id} className="border-l-2 border-l-amber-500 px-3 py-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">
+                      {r.job_name}
+                    </span>
+                    <span className="td-muted shrink-0 font-mono text-[10px] tabular-nums">
+                      {formatSlotKey(r.slot_key)}
                     </span>
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-1.5">
-                    {job?.action.copy_prompt && (
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyPrompt(job.id, job.action.copy_prompt!)}
-                        className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-sky-700"
-                      >
-                        {copiedId === job.id ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-                        {copiedId === job.id ? t.popover.copied : t.popover.copyPrompt}
-                      </button>
-                    )}
-                    {job?.action.open_path && (
-                      <button
-                        type="button"
-                        onClick={() => void openLocalPath(job.action.open_path!)}
-                        className="inline-flex items-center gap-1 rounded-md border border-sky-300 bg-white px-2 py-1 text-[11px] font-medium text-sky-900 hover:bg-sky-100 dark:border-sky-700 dark:bg-slate-900 dark:text-sky-200"
-                      >
-                        <FolderOpen className="h-3 w-3" />
-                        {t.popover.openFolder}
-                      </button>
-                    )}
+                  <div className="mt-1.5 flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => void snoozeJob(r.job_id, '15m').then(() => ackReminder(r.id)).then(refresh)}
-                      className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      onClick={() => void catchUpRuns([r.id]).then(refresh)}
+                      className="td-cta inline-flex items-center gap-1 rounded px-2 py-1 text-[11px] font-medium"
                     >
-                      <Clock className="h-3 w-3" />
-                      {t.popover.snooze15m}
+                      <Play className="h-2.5 w-2.5" aria-hidden="true" />
+                      {t.popover.catchUpOne}
                     </button>
                     <button
                       type="button"
-                      onClick={() =>
-                        void snoozeJob(r.job_id, 'tomorrow_morning')
-                          .then(() => ackReminder(r.id))
-                          .then(refresh)
-                      }
-                      className="rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                      onClick={() => void dismissMissed(r.id).then(refresh)}
+                      className="td-muted rounded px-2 py-1 text-[11px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
                     >
-                      {t.popover.snoozeTomorrow}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void ackReminder(r.id).then(refresh)}
-                      className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-200 dark:text-slate-300 dark:hover:bg-slate-800"
-                    >
-                      {t.popover.ackReminder}
+                      {t.popover.skipOnce}
                     </button>
                   </div>
                 </div>
-              );
-            })}
+              ))}
+            </div>
           </section>
         )}
 
-        {snap && urgentTodos.length > 0 && (
-          <section aria-labelledby="sec-urgent" className="space-y-1.5">
-            <h2
-              id="sec-urgent"
-              className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"
-            >
-              {t.popover.urgentSection} ({urgentTodos.length})
-            </h2>
-            {urgentTodos.map((item) => {
-              const isOverdue = (item.due_date ?? '') < snap.todayVn;
-              const cluster = snap.clusters.find((c) => c.id === item.cluster_id);
-              return (
-                <div
-                  key={item.id}
-                  className="flex items-start gap-2 rounded-md border border-slate-200 bg-white p-2 text-xs hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50 dark:hover:border-slate-700"
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handleComplete(item.id)}
-                    aria-label={`${t.todos.markDone}: ${item.title}`}
-                    className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border border-slate-400 hover:border-emerald-500 hover:bg-emerald-50 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:border-slate-500 dark:hover:bg-emerald-950"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium leading-snug text-slate-900 dark:text-slate-100">
-                      {item.title}
+        {/* Pending reminders (left blue hairline bar) */}
+        {snap && reminders.length > 0 && (
+          <section aria-labelledby="sec-rem" className="td-border border-b">
+            <div className="flex items-center justify-between px-3 pb-1 pt-2">
+              <h2
+                id="sec-rem"
+                className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-400"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-500" />
+                {t.popover.reminderSection} ({reminders.length})
+              </h2>
+            </div>
+            <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+              {reminders.map((r) => {
+                const job = snap.jobs.find((j) => j.id === r.job_id);
+                return (
+                  <div key={r.id} className="border-l-2 border-l-blue-500 px-3 py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 flex-1 truncate text-[12px] font-semibold">
+                        {r.job_name}
+                      </span>
+                      <span className="td-muted shrink-0 font-mono text-[10px] tabular-nums">
+                        {formatShortTimestamp(r.started_at_utc, lang)}
+                      </span>
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px]">
-                      {cluster && (
-                        <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                          <span
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: cluster.color }}
-                          />
-                          {cluster.name}
-                        </span>
-                      )}
-                      {item.due_date && (
-                        <span
-                          className={`font-mono ${isOverdue
-                              ? 'font-semibold text-red-600 dark:text-red-400'
-                              : 'text-sky-700 dark:text-sky-400'
-                            }`}
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                      {job?.action.copy_prompt && (
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyPrompt(job.id, job.action.copy_prompt!)}
+                          className="td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
                         >
-                          {item.due_date}
-                        </span>
+                          {copiedId === job.id ? (
+                            <Check className="h-3 w-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          {copiedId === job.id ? t.popover.copied : t.popover.copyPrompt}
+                        </button>
                       )}
+                      {job?.action.open_path && (
+                        <button
+                          type="button"
+                          onClick={() => void openLocalPath(job.action.open_path!)}
+                          title={t.popover.openFolder}
+                          aria-label={t.popover.openFolder}
+                          className="td-border inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[11px] hover:bg-black/5 dark:hover:bg-white/5"
+                        >
+                          <FolderOpen className="h-3 w-3" />
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void snoozeJob(r.job_id, '15m').then(() => ackReminder(r.id)).then(refresh)
+                        }
+                        className="td-muted rounded px-1.5 py-0.5 text-[11px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                      >
+                        {t.popover.snooze15m}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void snoozeJob(r.job_id, 'tomorrow_morning')
+                            .then(() => ackReminder(r.id))
+                            .then(refresh)
+                        }
+                        className="td-muted rounded px-1.5 py-0.5 text-[11px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                      >
+                        {t.popover.snoozeTomorrow}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void ackReminder(r.id).then(refresh)}
+                        className="td-muted ml-auto rounded px-1.5 py-0.5 text-[11px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                      >
+                        {t.popover.ackReminder}
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleMoveTomorrow(item.id)}
-                    className="shrink-0 rounded px-1.5 py-0.5 text-[10px] text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-slate-100"
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        {/* Dense Urgent Todos list */}
+        {snap && urgentTodos.length > 0 && (
+          <section aria-labelledby="sec-urgent">
+            <div className="td-muted px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wider">
+              {t.popover.urgentSection} ({urgentTodos.length})
+            </div>
+            <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+              {urgentTodos.map((item) => {
+                const isOverdue = (item.due_date ?? '') < snap.todayVn;
+                const cluster = snap.clusters.find((c) => c.id === item.cluster_id);
+                return (
+                  <div
+                    key={item.id}
+                    className="group flex items-start gap-2 px-3 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
                   >
-                    {t.todos.moveTomorrow}
-                  </button>
-                </div>
-              );
-            })}
+                    <button
+                      type="button"
+                      onClick={() => void handleComplete(item.id)}
+                      aria-label={`${t.todos.markDone}: ${item.title}`}
+                      className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="line-clamp-2 text-[12px] font-medium leading-snug">
+                        {item.title}
+                      </div>
+                      <div className="td-muted mt-0.5 flex items-center gap-2 text-[10px]">
+                        {cluster && (
+                          <span className="inline-flex min-w-0 items-center gap-1 truncate">
+                            <span
+                              className="h-1.5 w-1.5 shrink-0 rounded-full"
+                              style={{ backgroundColor: cluster.color }}
+                            />
+                            <span className="truncate">{cluster.name}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 flex-col items-end gap-0.5">
+                      {item.due_date && (
+                        <span
+                          title={item.due_date}
+                          className={`font-mono text-[10px] tabular-nums ${
+                            isOverdue
+                              ? 'font-semibold text-red-600 dark:text-red-400'
+                              : 'td-muted'
+                          }`}
+                        >
+                          {formatShortDue(item.due_date)}
+                        </span>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleMoveTomorrow(item.id)}
+                        className="td-muted rounded px-1 text-[10px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                      >
+                        {t.todos.moveTomorrow}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
           </section>
         )}
 
         {snap && allEmpty && (
-          <div className="flex flex-col items-center justify-center rounded-md border border-dashed border-slate-300 px-4 py-8 text-center dark:border-slate-700">
-            <CheckCircle2 className="h-7 w-7 text-emerald-500" aria-hidden="true" />
-            <p className="mt-2 text-xs text-slate-600 dark:text-slate-300">{t.popover.emptyAllDone}</p>
+          <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
+            <CheckCircle2 className="h-6 w-6 text-emerald-500" aria-hidden="true" />
+            <p className="td-muted mt-2 text-xs">{t.popover.emptyAllDone}</p>
             <button
               type="button"
               onClick={() => void showMain()}
-              className="mt-3 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+              className="td-cta mt-3 rounded px-3 py-1.5 text-xs font-medium"
             >
               {t.popover.emptyCta}
             </button>
@@ -450,10 +462,10 @@ export function PopoverApp() {
         )}
       </div>
 
-      {/* Quick Add */}
+      {/* Quick Add footer */}
       <form
         onSubmit={(e) => void handleQuickAdd(e)}
-        className="flex items-center gap-1.5 border-t border-slate-200 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-950/60"
+        className="td-border flex items-center gap-1.5 border-t px-2.5 py-2"
       >
         <input
           type="text"
@@ -463,12 +475,12 @@ export function PopoverApp() {
           onBlur={() => setInputFocused(false)}
           placeholder={t.popover.quickAddPlaceholder}
           aria-label={t.popover.quickAddPlaceholder}
-          className="min-w-0 flex-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs text-slate-900 placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/40 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+          className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 text-xs placeholder:text-[#8b94a3] focus:border-[#5b6472] focus:outline-none dark:focus:border-[#8b94a3]"
         />
         <button
           type="submit"
           disabled={!quickTitle.trim()}
-          className="inline-flex shrink-0 items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700 disabled:opacity-40"
+          className="td-cta inline-flex shrink-0 items-center gap-1 rounded px-2.5 py-1 text-xs font-medium disabled:opacity-40"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           {t.popover.quickAddBtn}
@@ -479,12 +491,16 @@ export function PopoverApp() {
         <UndoToast
           label={lang === 'vi' ? undo.label_vi : undo.label_en}
           undoText={t.common.undo}
-          onUndo={() => void undoLast(undo.id).then(() => { setUndo(null); refresh(); })}
+          onUndo={() =>
+            void undoLast(undo.id).then(() => {
+              setUndo(null);
+              refresh();
+            })
+          }
           onClose={() => setUndo(null)}
         />
       )}
 
-      {/* UX: G2 Plan-and-Execute batch catch-up selector */}
       <ConfirmG2Dialog
         open={batchOpen}
         title={t.common.batchCatchUpTitle}
@@ -495,7 +511,7 @@ export function PopoverApp() {
         onConfirm={() => void handleConfirmBatch()}
         onCancel={() => setBatchOpen(false)}
       >
-        <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-md border border-slate-200 p-2 dark:border-slate-700">
+        <div className="td-border max-h-40 space-y-1.5 overflow-y-auto rounded border p-2">
           {missed.map((r) => (
             <label key={r.id} className="flex cursor-pointer items-center gap-2 text-xs">
               <input
@@ -504,7 +520,6 @@ export function PopoverApp() {
                 onChange={(e) =>
                   setSelectedMissed((prev) => ({ ...prev, [r.id]: e.target.checked }))
                 }
-                className="rounded border-slate-400"
               />
               <span className="truncate font-medium">{r.job_name}</span>
             </label>
@@ -514,4 +529,3 @@ export function PopoverApp() {
     </div>
   );
 }
-

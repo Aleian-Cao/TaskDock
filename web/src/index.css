@@ -3,27 +3,31 @@
 @tailwind utilities;
 
 :root {
-  --td-bg: #f8fafc;
+  --td-bg: #f6f7f9;
   --td-surface: #ffffff;
-  --td-surface-alt: #f1f5f9;
-  --td-border: #e2e8f0;
-  --td-text: #0f172a;
-  --td-muted: #475569;
-  --td-accent: #0284c7;
-  --td-accent-hover: #0369a1;
-  --td-pill-bg: rgba(248, 250, 252, 0.96);
+  --td-surface-subtle: #f0f2f5;
+  --td-border: #e1e4ea;
+  --td-border-strong: #c8cdd6;
+  --td-text: #14181f;
+  --td-muted: #5b6472;
+  --td-cta-bg: #14181f;
+  --td-cta-fg: #ffffff;
+  --td-cta-hover: #2a313d;
+  --td-accent: #2563eb;
 }
 
 .dark {
-  --td-bg: #0f172a;
-  --td-surface: #1e293b;
-  --td-surface-alt: #162032;
-  --td-border: #334155;
-  --td-text: #f1f5f9;
-  --td-muted: #94a3b8;
-  --td-accent: #38bdf8;
-  --td-accent-hover: #0ea5e9;
-  --td-pill-bg: rgba(15, 23, 42, 0.95);
+  --td-bg: #0f1216;
+  --td-surface: #161b22;
+  --td-surface-subtle: #1c222b;
+  --td-border: #262e39;
+  --td-border-strong: #374151;
+  --td-text: #e6e9ef;
+  --td-muted: #8b94a3;
+  --td-cta-bg: #e6e9ef;
+  --td-cta-fg: #0f1216;
+  --td-cta-hover: #cfd5df;
+  --td-accent: #60a5fa;
 }
 
 html,
@@ -33,10 +37,13 @@ body,
   padding: 0;
   width: 100%;
   height: 100%;
-  font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.4;
   background: var(--td-bg);
   color: var(--td-text);
   overflow: hidden;
+  -webkit-font-smoothing: antialiased;
 }
 
 html.transparent-mode,
@@ -49,16 +56,43 @@ html.transparent-mode #root {
   box-sizing: border-box;
 }
 
+.td-surface {
+  background-color: var(--td-surface);
+  border-color: var(--td-border);
+}
+
+.td-border {
+  border-color: var(--td-border);
+}
+
+.td-muted {
+  color: var(--td-muted);
+}
+
+.td-cta {
+  background-color: var(--td-cta-bg);
+  color: var(--td-cta-fg);
+}
+
+.td-cta:hover:not(:disabled) {
+  background-color: var(--td-cta-hover);
+}
+
+.td-no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.td-no-scrollbar {
+  scrollbar-width: none;
+}
+
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
-
 ::-webkit-scrollbar-thumb {
-  background: rgba(100, 116, 139, 0.45);
+  background: rgba(120, 130, 145, 0.35);
   border-radius: 3px;
 }
-
 ::-webkit-scrollbar-track {
   background: transparent;
 }

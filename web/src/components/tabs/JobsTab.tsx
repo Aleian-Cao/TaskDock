@@ -2,10 +2,8 @@ import {
   Check,
   Copy,
   FolderOpen,
-  Monitor,
   Play,
   Plus,
-  ShieldAlert,
   Square,
   Trash2,
 } from 'lucide-react';
@@ -33,6 +31,7 @@ interface JobsTabProps {
   onUndoCreated: (entry: UndoEntry) => void;
 }
 
+// UX: Single operational hairline table (no 4x chunky card walls, no loud repeated blue buttons).
 export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTabProps) {
   const lang = snap.config.lang;
   const [editing, setEditing] = useState<JobDef | null>(null);
@@ -140,9 +139,9 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
           kind === 'reminder_only'
             ? []
             : argsText
-              .split('\n')
-              .map((s) => s.trim())
-              .filter(Boolean),
+                .split('\n')
+                .map((s) => s.trim())
+                .filter(Boolean),
         working_dir: kind === 'reminder_only' ? null : workingDir.trim() || null,
         timeout_secs: editing?.action.timeout_secs ?? 300,
         copy_prompt: copyPrompt.trim() || null,
@@ -173,65 +172,58 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
   });
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold">{t.jobs.heading}</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">{t.jobs.timezoneNote}</p>
-        </div>
+        <p className="td-muted text-[12px]">
+          {t.jobs.timezoneNote} · {lang === 'vi' ? 'G1 tự chạy Zero-LLM · G2 chỉ nhắc & chờ duyệt.' : 'G1 Zero-LLM auto · G2 remind & review only.'}
+        </p>
         <button
           type="button"
           onClick={openCreate}
-          className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+          className="td-cta inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-semibold"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
           {t.jobs.newJob}
         </button>
       </div>
 
-      {/* Zero-LLM cost guardrail */}
-      <div className="flex items-start gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900 dark:border-sky-900/60 dark:bg-sky-950/40 dark:text-sky-200">
-        <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" aria-hidden="true" />
-        <span>{t.jobs.zeroLlmGuard}</span>
-      </div>
-
       {showForm && (
         <form
           onSubmit={(e) => void handleSave(e)}
-          className="space-y-3 rounded-lg border border-slate-300 bg-white p-4 text-xs dark:border-slate-700 dark:bg-slate-900"
+          className="td-surface td-border space-y-2.5 rounded-md border p-3.5 text-xs"
         >
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block font-semibold">{t.jobs.jobName}</label>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.jobName}</label>
               <input
                 required
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-600 dark:bg-slate-800"
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1"
               />
             </div>
             <div>
-              <label className="mb-1 block font-semibold">{t.jobs.hostsAllowed}</label>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.hostsAllowed}</label>
               <input
                 value={allowedHosts}
                 onChange={(e) => setAllowedHosts(e.target.value)}
                 placeholder="all / work-pc / personal-pc"
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono"
               />
             </div>
           </div>
           <div>
-            <label className="mb-1 block font-semibold">{t.jobs.jobDesc}</label>
+            <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.jobDesc}</label>
             <input
               value={desc}
               onChange={(e) => setDesc(e.target.value)}
-              className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-600 dark:bg-slate-800"
+              className="td-border w-full rounded border bg-transparent px-2.5 py-1"
             />
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             <div>
-              <label className="mb-1 block font-semibold">{t.jobs.jobType}</label>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.jobType}</label>
               <select
                 value={kind}
                 onChange={(e) => {
@@ -242,7 +234,7 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
                     setAutoRun(false);
                   }
                 }}
-                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
+                className="td-surface td-border w-full rounded border px-2 py-1"
               >
                 <option value="zero_llm_script">{t.jobs.kindScript}</option>
                 <option value="reminder_only">{t.jobs.kindReminder}</option>
@@ -250,11 +242,11 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
               </select>
             </div>
             <div>
-              <label className="mb-1 block font-semibold">{t.jobs.scheduleType}</label>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.scheduleType}</label>
               <select
                 value={schedType}
                 onChange={(e) => setSchedType(e.target.value as 'daily' | 'weekly' | 'monthly')}
-                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
+                className="td-surface td-border w-full rounded border px-2 py-1"
               >
                 <option value="daily">{t.jobs.daily}</option>
                 <option value="weekly">{t.jobs.weekly}</option>
@@ -263,11 +255,11 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
             </div>
             {schedType === 'weekly' && (
               <div>
-                <label className="mb-1 block font-semibold">{t.jobs.weekdays}</label>
+                <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.weekdays}</label>
                 <select
                   value={weekday}
                   onChange={(e) => setWeekday(Number(e.target.value))}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 dark:border-slate-600 dark:bg-slate-800"
+                  className="td-surface td-border w-full rounded border px-2 py-1"
                 >
                   <option value={1}>Mon / T2</option>
                   <option value={2}>Tue / T3</option>
@@ -281,19 +273,19 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
             )}
             {schedType === 'monthly' && (
               <div>
-                <label className="mb-1 block font-semibold">{t.jobs.dayOfMonth}</label>
+                <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.dayOfMonth}</label>
                 <input
                   type="number"
                   min={1}
                   max={31}
                   value={dayOfMonth}
                   onChange={(e) => setDayOfMonth(Number(e.target.value))}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                  className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono"
                 />
               </div>
             )}
             <div>
-              <label className="mb-1 block font-semibold">{t.jobs.timeVn}</label>
+              <label className="td-muted mb-1 block text-[11px] font-semibold">{t.jobs.timeVn}</label>
               <div className="flex gap-1">
                 <input
                   type="number"
@@ -301,7 +293,7 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
                   max={23}
                   value={hour}
                   onChange={(e) => setHour(Number(e.target.value))}
-                  className="w-1/2 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                  className="td-border w-1/2 rounded border bg-transparent px-2 py-1 font-mono"
                 />
                 <input
                   type="number"
@@ -309,98 +301,88 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
                   max={59}
                   value={minute}
                   onChange={(e) => setMinute(Number(e.target.value))}
-                  className="w-1/2 rounded-md border border-slate-300 bg-white px-2 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                  className="td-border w-1/2 rounded border bg-transparent px-2 py-1 font-mono"
                 />
               </div>
             </div>
           </div>
 
           {kind !== 'reminder_only' && (
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block font-semibold">{t.jobs.command}</label>
-                <input
-                  value={command}
-                  onChange={(e) => setCommand(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block font-semibold">{t.jobs.workDir}</label>
-                <input
-                  value={workingDir}
-                  onChange={(e) => setWorkingDir(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                />
-              </div>
-              <div className="sm:col-span-2">
-                <label className="mb-1 block font-semibold">{t.jobs.args}</label>
-                <textarea
-                  rows={2}
-                  value={argsText}
-                  onChange={(e) => setArgsText(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
-                />
-              </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                placeholder={t.jobs.command}
+                value={command}
+                onChange={(e) => setCommand(e.target.value)}
+                className="td-border rounded border bg-transparent px-2.5 py-1 font-mono"
+              />
+              <input
+                placeholder={t.jobs.workDir}
+                value={workingDir}
+                onChange={(e) => setWorkingDir(e.target.value)}
+                className="td-border rounded border bg-transparent px-2.5 py-1 font-mono"
+              />
+              <textarea
+                rows={2}
+                placeholder={t.jobs.args}
+                value={argsText}
+                onChange={(e) => setArgsText(e.target.value)}
+                className="td-border rounded border bg-transparent px-2.5 py-1 font-mono sm:col-span-2"
+              />
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block font-semibold">{t.jobs.promptTemplate}</label>
-              <textarea
-                rows={2}
-                value={copyPrompt}
-                onChange={(e) => setCopyPrompt(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 dark:border-slate-600 dark:bg-slate-800"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block font-semibold">{t.jobs.openFolderPath}</label>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <textarea
+              rows={2}
+              placeholder={t.jobs.promptTemplate}
+              value={copyPrompt}
+              onChange={(e) => setCopyPrompt(e.target.value)}
+              className="td-border rounded border bg-transparent px-2.5 py-1"
+            />
+            <div className="space-y-1.5">
               <input
+                placeholder={t.jobs.openFolderPath}
                 value={openPath}
                 onChange={(e) => setOpenPath(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono dark:border-slate-600 dark:bg-slate-800"
+                className="td-border w-full rounded border bg-transparent px-2.5 py-1 font-mono"
               />
-              <div className="mt-2 space-y-1">
-                {kind !== 'reminder_only' && (
-                  <label className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={riskTier === 'G1' && autoRun}
-                      onChange={(e) => {
-                        setRiskTier(e.target.checked ? 'G1' : 'G2');
-                        setAutoRun(e.target.checked);
-                      }}
-                    />
-                    <span>{t.jobs.autoRunLabel}</span>
-                  </label>
-                )}
-                <label className="flex items-center gap-2">
+              {kind !== 'reminder_only' && (
+                <label className="flex items-center gap-2 text-[11px]">
                   <input
                     type="checkbox"
-                    checked={createTodo}
-                    onChange={(e) => setCreateTodo(e.target.checked)}
+                    checked={riskTier === 'G1' && autoRun}
+                    onChange={(e) => {
+                      setRiskTier(e.target.checked ? 'G1' : 'G2');
+                      setAutoRun(e.target.checked);
+                    }}
                   />
-                  <span>{t.jobs.createTodoLabel}</span>
+                  <span>{t.jobs.autoRunLabel}</span>
                 </label>
-              </div>
+              )}
+              <label className="flex items-center gap-2 text-[11px]">
+                <input
+                  type="checkbox"
+                  checked={createTodo}
+                  onChange={(e) => setCreateTodo(e.target.checked)}
+                />
+                <span>{t.jobs.createTodoLabel}</span>
+              </label>
             </div>
           </div>
 
           {formError && <p className="text-red-600 dark:text-red-400">{formError}</p>}
 
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-1.5">
             <button
               type="button"
               onClick={() => setShowForm(false)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 font-medium dark:border-slate-600"
+              className="td-border rounded border px-3 py-1"
             >
               {t.common.cancel}
             </button>
             <button
               type="submit"
-              className="rounded-md bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-700"
+              className="td-cta rounded px-3 py-1 font-semibold"
             >
               {t.jobs.saveJob}
             </button>
@@ -409,150 +391,171 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
       )}
 
       {sortedJobs.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+        <div className="td-border rounded-md border border-dashed p-8 text-center">
           <p className="text-sm font-semibold">{t.jobs.noJobsTitle}</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.jobs.noJobsDesc}</p>
+          <p className="td-muted mt-1 text-xs">{t.jobs.noJobsDesc}</p>
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {sortedJobs.map((j) => {
-            const info = snap.jobNext.find((n) => n.job_id === j.id);
-            const activeRun = snap.runs.find(
-              (r) => r.job_id === j.id && r.status === 'running' && snap.activeRunIds.includes(r.id)
-            );
-            const liveLines = activeRun ? liveLogs[activeRun.id] ?? [] : [];
-            return (
-              <div
-                key={j.id}
-                className="rounded-lg border border-slate-200 bg-white p-3.5 text-xs dark:border-slate-800 dark:bg-slate-900"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-semibold">{j.name}</span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${j.risk_tier === 'G1'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                            : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+        <div className="td-surface td-border overflow-x-auto rounded-md border">
+          <table className="w-full min-w-[680px] border-collapse text-left text-[12px]">
+            <thead>
+              <tr className="td-border td-muted border-b bg-[#f0f2f5]/70 text-[10px] font-semibold uppercase tracking-wider dark:bg-[#1c222b]/70">
+                <th className="px-3 py-2">{t.jobs.jobName}</th>
+                <th className="px-3 py-2">{t.jobs.scheduleType}</th>
+                <th className="px-3 py-2">{t.jobs.nextRun}</th>
+                <th className="px-3 py-2">Policy</th>
+                <th className="px-3 py-2">{t.audit.host}</th>
+                <th className="px-3 py-2 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
+              {sortedJobs.map((j) => {
+                const info = snap.jobNext.find((n) => n.job_id === j.id);
+                const activeRun = snap.runs.find(
+                  (r) =>
+                    r.job_id === j.id && r.status === 'running' && snap.activeRunIds.includes(r.id)
+                );
+                const liveLines = activeRun ? liveLogs[activeRun.id] ?? [] : [];
+                return (
+                  <tr
+                    key={j.id}
+                    className="group hover:bg-black/[0.02] dark:hover:bg-white/[0.025]"
+                  >
+                    <td className="px-3 py-2 align-top">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            info?.is_missed
+                              ? 'bg-amber-500'
+                              : j.enabled
+                                ? 'bg-emerald-500'
+                                : 'bg-slate-400'
                           }`}
-                      >
-                        {j.risk_tier === 'G1' ? t.jobs.riskG1 : t.jobs.riskG2}
-                      </span>
-                      {info && !info.host_allowed && (
-                        <span className="inline-flex items-center gap-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                          <Monitor className="h-3 w-3" aria-hidden="true" />
-                          {t.jobs.hostMismatch}: {j.allowed_hosts.join(', ')}
-                        </span>
+                        />
+                        <span className="font-medium">{j.name}</span>
+                      </div>
+                      {j.description && (
+                        <div className="td-muted mt-0.5 max-w-md truncate pl-3.5 text-[11px]">
+                          {j.description}
+                        </div>
                       )}
-                    </div>
-                    {j.description && (
-                      <p className="mt-1 text-slate-600 dark:text-slate-400">{j.description}</p>
-                    )}
-                    <div className="mt-1.5 flex flex-wrap gap-3 font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                      <span>{formatScheduleLabel(j.schedule, lang)}</span>
-                      {info?.next_run_vn && (
-                        <span>
-                          {t.jobs.nextRun}: {info.next_run_vn} · {info.next_run_local}
-                        </span>
+                      {activeRun && liveLines.length > 0 && (
+                        <div className="mt-2 pl-3.5">
+                          <LogViewer text={liveLines.join('\n')} />
+                        </div>
                       )}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void toggleJob(j.id, !j.enabled).then((u) => {
-                          onUndoCreated(u);
-                          onRefresh();
-                        })
-                      }
-                      className={`rounded-md border px-2 py-1 text-[11px] font-medium ${j.enabled
-                          ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
-                          : 'border-slate-300 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                    </td>
+                    <td className="td-muted whitespace-nowrap px-3 py-2 align-top font-mono text-[11px]">
+                      {formatScheduleLabel(j.schedule, lang)}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 align-top font-mono text-[11px] tabular-nums">
+                      <div>{info?.next_run_vn ?? '—'}</div>
+                      {info?.next_run_local && (
+                        <div className="td-muted text-[10px]">{info.next_run_local}</div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 align-top">
+                      <span
+                        className={`inline-flex items-center gap-1 font-mono text-[10px] font-semibold ${
+                          j.risk_tier === 'G1'
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-400'
                         }`}
-                    >
-                      {j.enabled ? t.jobs.enabled : t.jobs.disabled}
-                    </button>
-
-                    {activeRun ? (
-                      <button
-                        type="button"
-                        onClick={() => void stopRun(activeRun.id)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-400 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                       >
-                        <Square className="h-3 w-3" aria-hidden="true" />
-                        {t.jobs.stopRun}
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void runJobNow(j.id).then(onRefresh)}
-                        className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-sky-700"
-                      >
-                        <Play className="h-3 w-3" aria-hidden="true" />
-                        {t.jobs.runNow}
-                      </button>
-                    )}
-
-                    {j.action.copy_prompt && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void copyToClipboard(j.action.copy_prompt!).then((ok) => {
-                            if (ok) {
-                              setCopiedId(j.id);
-                              window.setTimeout(() => setCopiedId(null), 1500);
-                            }
-                          });
-                        }}
-                        aria-label={t.popover.copyPrompt}
-                        title={t.popover.copyPrompt}
-                        className="rounded-md border border-slate-300 p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
-                        {copiedId === j.id ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-                      </button>
-                    )}
-                    {j.action.open_path && (
-                      <button
-                        type="button"
-                        onClick={() => void openLocalPath(j.action.open_path!)}
-                        aria-label={t.popover.openFolder}
-                        title={t.popover.openFolder}
-                        className="rounded-md border border-slate-300 p-1 text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-                      >
-                        <FolderOpen className="h-3.5 w-3.5" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => openEdit(j)}
-                      className="rounded-md border border-slate-300 px-2 py-1 text-[11px] hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
-                    >
-                      {t.jobs.editJob}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPendingDelete(j)}
-                      aria-label={t.jobs.deleteJob}
-                      className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-
-                {activeRun && (
-                  <div className="mt-2.5 space-y-1.5 border-t border-slate-200 pt-2 dark:border-slate-800">
-                    <div className="flex items-center justify-between text-[11px] text-sky-700 dark:text-sky-300">
-                      <span>{t.pill.runningLabel}</span>
-                      <span className="text-slate-500">{t.jobs.stoppingNote}</span>
-                    </div>
-                    {liveLines.length > 0 && <LogViewer text={liveLines.join('\n')} />}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                        {j.risk_tier === 'G1' ? 'G1 AUTO' : 'G2 REMIND'}
+                      </span>
+                    </td>
+                    <td className="td-muted whitespace-nowrap px-3 py-2 align-top font-mono text-[11px]">
+                      {j.allowed_hosts.join(',')}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-right align-top">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void toggleJob(j.id, !j.enabled).then((u) => {
+                              onUndoCreated(u);
+                              onRefresh();
+                            })
+                          }
+                          className="td-border rounded border px-1.5 py-0.5 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                        >
+                          {j.enabled ? t.jobs.enabled : t.jobs.disabled}
+                        </button>
+                        {activeRun ? (
+                          <button
+                            type="button"
+                            onClick={() => void stopRun(activeRun.id)}
+                            className="td-cta inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-semibold"
+                          >
+                            <Square className="h-2.5 w-2.5" aria-hidden="true" />
+                            {t.jobs.stopRun}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => void runJobNow(j.id).then(onRefresh)}
+                            className="td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                          >
+                            <Play className="h-2.5 w-2.5" aria-hidden="true" />
+                            {t.jobs.runNow}
+                          </button>
+                        )}
+                        {j.action.copy_prompt && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void copyToClipboard(j.action.copy_prompt!).then((ok) => {
+                                if (ok) {
+                                  setCopiedId(j.id);
+                                  window.setTimeout(() => setCopiedId(null), 1500);
+                                }
+                              });
+                            }}
+                            aria-label={t.popover.copyPrompt}
+                            title={t.popover.copyPrompt}
+                            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                          >
+                            {copiedId === j.id ? (
+                              <Check className="h-3 w-3 text-emerald-500" />
+                            ) : (
+                              <Copy className="h-3 w-3" />
+                            )}
+                          </button>
+                        )}
+                        {j.action.open_path && (
+                          <button
+                            type="button"
+                            onClick={() => void openLocalPath(j.action.open_path!)}
+                            aria-label={t.popover.openFolder}
+                            title={t.popover.openFolder}
+                            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                          >
+                            <FolderOpen className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openEdit(j)}
+                          className="td-muted rounded px-1.5 py-0.5 text-[10.5px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                        >
+                          {t.jobs.editJob}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDelete(j)}
+                          aria-label={t.jobs.deleteJob}
+                          className="td-muted rounded p-1 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                        >
+                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -575,4 +578,3 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
     </div>
   );
 }
-

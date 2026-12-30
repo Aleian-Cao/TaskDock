@@ -1,12 +1,4 @@
-import {
-  AlertCircle,
-  CheckCircle2,
-  Loader2,
-  Maximize2,
-  Pin,
-  PinOff,
-  RefreshCw,
-} from 'lucide-react';
+import { Loader2, Maximize2, Pin, PinOff } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getDict } from '../i18n';
 import {
@@ -19,7 +11,7 @@ import {
 } from '../lib/host';
 import type { Snapshot } from '../types/api';
 
-// UX: Compact bottom-left taskbar pill answering "Is anything urgent or running right now?"
+// UX: Minimal Windows-native taskbar strip. 3-second test: dot + clear status text + tiny sync indicator.
 export function PillApp() {
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [dock, setDock] = useState<'taskbar_left' | 'bottom_right'>('taskbar_left');
@@ -40,7 +32,7 @@ export function PillApp() {
             window.matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', isDark);
       })
-      .catch(() => { });
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -72,16 +64,43 @@ export function PillApp() {
       item.due_date <= (snap?.todayVn ?? '9999-12-31')
   );
 
+  // Build concise human-readable summary instead of cryptic rainbow badges.
+  const segments: string[] = [];
+  if (missed > 0) segments.push(`${missed} ${t.counts.missed.toLowerCase()}`);
+  if (overdue > 0) segments.push(`${overdue} ${t.counts.overdue.toLowerCase()}`);
+  if (today > 0) segments.push(`${today} ${t.counts.today.toLowerCase()}`);
+  if (reminders > 0 && segments.length < 2) {
+    segments.push(`${reminders} ${t.counts.reminders.toLowerCase()}`);
+  }
+
+  const label = isRunning
+    ? t.pill.runningLabel
+    : segments.length > 0
+      ? segments.join(' · ')
+      : urgentTodo
+        ? urgentTodo.title
+        : t.pill.allClear;
+
+  const dotClass = isRunning
+    ? 'bg-sky-500'
+    : missed > 0
+      ? 'bg-amber-500'
+      : overdue > 0
+        ? 'bg-red-500'
+        : today > 0 || reminders > 0
+          ? 'bg-blue-500'
+          : 'bg-emerald-500';
+
   const syncStatus = snap?.lastSync?.status;
-  const syncTone =
+  const syncDotClass =
     syncStatus === 'BLOCKED_SECRET' ||
-      syncStatus === 'BLOCKED_CONFLICT' ||
-      syncStatus === 'BLOCKED_HOOK' ||
-      syncStatus === 'GIT_ERROR'
-      ? 'text-red-500'
+    syncStatus === 'BLOCKED_CONFLICT' ||
+    syncStatus === 'BLOCKED_HOOK' ||
+    syncStatus === 'GIT_ERROR'
+      ? 'bg-red-500'
       : syncStatus === 'SYNCED' || syncStatus === 'NO_CHANGES'
-        ? 'text-emerald-500'
-        : 'text-slate-400';
+        ? 'bg-emerald-500'
+        : 'bg-slate-400';
 
   const handleToggleDock = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -96,68 +115,38 @@ export function PillApp() {
   };
 
   return (
-    <div className="flex h-full w-full items-center p-[1px]">
-      <div className="flex h-full w-full items-center gap-1.5 rounded-lg border border-slate-300/80 bg-white/95 px-2 text-slate-900 shadow-sm dark:border-slate-700 dark:bg-slate-900/95 dark:text-slate-100">
+    <div className="flex h-full w-full items-center p-[2px]">
+      <div className="flex h-full w-full items-center gap-1 rounded-md border border-[#d6dae1] bg-[#f4f5f7] pl-2 pr-1 text-[#14181f] dark:border-[#30363f] dark:bg-[#1c1f24] dark:text-[#e6e9ef]">
         <button
           type="button"
           onClick={() => void togglePopover()}
           aria-label={t.pill.openPopover}
           title={`${t.pill.openPopover} (${snap?.config.hotkey ?? 'Ctrl+Alt+T'})`}
-          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1 py-0.5 text-left hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:hover:bg-slate-800"
+          className="flex h-full min-w-0 flex-1 items-center gap-2 rounded px-1 text-left transition-colors hover:bg-black/5 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:hover:bg-white/5"
         >
           {isRunning ? (
             <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-500" aria-hidden="true" />
-          ) : missed > 0 || overdue > 0 ? (
-            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-amber-500" aria-hidden="true" />
           ) : (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-500" aria-hidden="true" />
+            <span className={`h-2 w-2 shrink-0 rounded-full ${dotClass}`} aria-hidden="true" />
           )}
 
-          <span className="min-w-0 flex-1 truncate text-[12px] font-medium">
-            {isRunning
-              ? t.pill.runningLabel
-              : missed > 0
-                ? `${missed} ${t.counts.missed.toLowerCase()}`
-                : urgentTodo
-                  ? urgentTodo.title
-                  : reminders > 0
-                    ? `${reminders} ${t.counts.reminders.toLowerCase()}`
-                    : t.pill.allClear}
+          <span className="min-w-0 flex-1 truncate text-[12px] font-medium tabular-nums">
+            {label}
           </span>
 
-          <span className="flex shrink-0 items-center gap-1 font-mono text-[10px] font-semibold tabular-nums">
-            {missed > 0 && (
-              <span
-                className="rounded bg-amber-100 px-1 py-0.5 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200"
-                title={t.counts.missed}
-              >
-                !{missed}
-              </span>
-            )}
-            {overdue > 0 && (
-              <span
-                className="rounded bg-red-100 px-1 py-0.5 text-red-700 dark:bg-red-900/60 dark:text-red-200"
-                title={t.counts.overdue}
-              >
-                {overdue}
-              </span>
-            )}
-            {today > 0 && (
-              <span
-                className="rounded bg-sky-100 px-1 py-0.5 text-sky-700 dark:bg-sky-900/60 dark:text-sky-200"
-                title={t.counts.today}
-              >
-                {today}
-              </span>
-            )}
+          <span
+            className="shrink-0 font-mono text-[10px] tabular-nums text-[#5b6472] dark:text-[#8b94a3]"
+            title={`${snap?.nowVn ?? ''} · ${snap?.nowLocal ?? ''}`}
+          >
+            {snap?.nowVn.split(' ')[1] ?? ''}
           </span>
         </button>
 
         <span
-          className={`inline-flex shrink-0 items-center ${syncTone}`}
+          className="inline-flex h-6 w-4 shrink-0 items-center justify-center"
           title={snap?.lastSync ? `${t.pill.syncTooltip}: ${snap.lastSync.status}` : t.pill.syncTooltip}
         >
-          <RefreshCw className="h-3 w-3" aria-hidden="true" />
+          <span className={`h-1.5 w-1.5 rounded-full ${syncDotClass}`} aria-hidden="true" />
         </span>
 
         <button
@@ -165,12 +154,12 @@ export function PillApp() {
           onClick={handleToggleDock}
           aria-label={dock === 'taskbar_left' ? t.pill.floatRight : t.pill.pinLeft}
           title={dock === 'taskbar_left' ? t.pill.floatRight : t.pill.pinLeft}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#5b6472] hover:bg-black/10 hover:text-[#14181f] focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:text-[#8b94a3] dark:hover:bg-white/10 dark:hover:text-[#e6e9ef]"
         >
           {dock === 'taskbar_left' ? (
-            <PinOff className="h-3.5 w-3.5" aria-hidden="true" />
+            <PinOff className="h-3 w-3" aria-hidden="true" />
           ) : (
-            <Pin className="h-3.5 w-3.5" aria-hidden="true" />
+            <Pin className="h-3 w-3" aria-hidden="true" />
           )}
         </button>
 
@@ -179,12 +168,11 @@ export function PillApp() {
           onClick={handleOpenMain}
           aria-label={t.pill.openMain}
           title={t.pill.openMain}
-          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-slate-500 hover:bg-slate-200 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-sky-500 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-100"
+          className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#5b6472] hover:bg-black/10 hover:text-[#14181f] focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400 dark:text-[#8b94a3] dark:hover:bg-white/10 dark:hover:text-[#e6e9ef]"
         >
-          <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <Maximize2 className="h-3 w-3" aria-hidden="true" />
         </button>
       </div>
     </div>
   );
 }
-

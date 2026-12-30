@@ -54,6 +54,12 @@ export function computeStrictCounts(todos: TodoItem[], todayVn: string) {
   return { overdue, dueToday, upcoming, open };
 }
 
+export function formatShortDue(isoDate: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate.trim());
+  if (!m) return isoDate;
+  return `${m[3]}/${m[2]}`;
+}
+
 export function formatShortTimestamp(iso: string, lang: Lang): string {
   try {
     const d = new Date(iso);

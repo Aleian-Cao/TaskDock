@@ -4,11 +4,12 @@ import {
   FolderPlus,
   Plus,
   RotateCcw,
+  Search,
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { TranslationDict } from '../../i18n/vi';
-import { addDaysToIsoDate } from '../../lib/format';
+import { addDaysToIsoDate, formatShortDue } from '../../lib/format';
 import {
   deferTodo,
   deleteCluster,
@@ -29,8 +30,11 @@ interface TodosTabProps {
 
 type StatusFilter = 'open' | 'overdue' | 'done' | 'all';
 
+// UX: Dense single-line cluster rows (zero card-ception). Clicking a row reveals full notes inline.
 export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
   const [filter, setFilter] = useState<StatusFilter>('open');
+  const [query, setQuery] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showTodoForm, setShowTodoForm] = useState(false);
   const [showClusterForm, setShowClusterForm] = useState(false);
   const [editingTodo, setEditingTodo] = useState<TodoItem | null>(null);
@@ -43,7 +47,7 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
 
   const [clusterName, setClusterName] = useState('');
   const [clusterDesc, setClusterDesc] = useState('');
-  const [clusterColor, setClusterColor] = useState('#38bdf8');
+  const [clusterColor, setClusterColor] = useState('#3b82f6');
 
   const [pendingDeleteTodo, setPendingDeleteTodo] = useState<TodoItem | null>(null);
   const [pendingDeleteCluster, setPendingDeleteCluster] = useState<Cluster | null>(null);
@@ -87,8 +91,12 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
     onRefresh();
   };
 
+  const q = query.trim().toLowerCase();
   const filterTodo = (item: TodoItem) => {
     if (item.deleted_at_utc || item.status === 'archived') return false;
+    if (q && !item.title.toLowerCase().includes(q) && !item.notes.toLowerCase().includes(q)) {
+      return false;
+    }
     if (filter === 'open') return item.status === 'open';
     if (filter === 'done') return item.status === 'done';
     if (filter === 'overdue') {
@@ -98,55 +106,76 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
   };
 
   const filteredTodos = snap.todos.filter(filterTodo);
+  const doneCount = snap.todos.filter((i) => !i.deleted_at_utc && i.status === 'done').length;
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      {/* Compact single toolbar — single monochrome CTA + hairline filters + search */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-sm font-semibold">{t.todos.heading}</h2>
-          <p className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-            {t.counts.overdue}: {snap.counts.overdue} · {t.counts.today}: {snap.counts.due_today} ·{' '}
-            {t.counts.upcoming}: {snap.counts.upcoming} · {t.counts.doneToday}: {snap.counts.done_today}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-md border border-slate-300 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
-            {(
-              [
-                ['open', t.todos.filterOpen],
-                ['overdue', t.todos.filterOverdue],
-                ['done', t.todos.filterDone],
-                ['all', t.todos.filterAll],
-              ] as const
-            ).map(([k, lbl]) => (
+        <div className="td-no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto">
+          {(
+            [
+              ['open', t.todos.filterOpen, snap.counts.total_open],
+              ['overdue', t.todos.filterOverdue, snap.counts.overdue],
+              ['done', t.todos.filterDone, doneCount],
+              ['all', t.todos.filterAll, snap.counts.total_open + doneCount],
+            ] as const
+          ).map(([k, lbl, cnt]) => {
+            const active = filter === k;
+            return (
               <button
                 key={k}
                 type="button"
                 onClick={() => setFilter(k)}
-                className={`rounded px-2.5 py-1 font-medium ${filter === k
-                    ? 'bg-slate-900 text-white dark:bg-sky-600'
-                    : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
-                  }`}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] transition-colors ${
+                  active
+                    ? 'bg-black/10 font-semibold text-[#14181f] dark:bg-white/10 dark:text-[#e6e9ef]'
+                    : 'td-muted hover:bg-black/5 hover:text-[#14181f] dark:hover:bg-white/5 dark:hover:text-[#e6e9ef]'
+                }`}
               >
-                {lbl}
+                <span>{lbl}</span>
+                <span
+                  className={`font-mono text-[10px] tabular-nums ${
+                    k === 'overdue' && cnt > 0 ? 'font-semibold text-red-600 dark:text-red-400' : ''
+                  }`}
+                >
+                  {cnt}
+                </span>
               </button>
-            ))}
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="relative">
+            <Search
+              className="td-muted pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={snap.config.lang === 'vi' ? 'Lọc nhanh…' : 'Filter…'}
+              aria-label="Filter tasks"
+              className="td-surface td-border w-36 rounded border py-1 pl-6 pr-2 text-[12px] placeholder:text-[#8b94a3] focus:border-[#5b6472] focus:outline-none sm:w-44"
+            />
           </div>
           <button
             type="button"
             onClick={() => setShowClusterForm((v) => !v)}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="td-surface td-border inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-2 py-1 text-[12px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
           >
             <FolderPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            {t.todos.newCluster}
+            <span>{t.todos.newCluster}</span>
           </button>
           <button
             type="button"
             onClick={() => openNewTodo()}
-            className="inline-flex items-center gap-1 rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+            className="td-cta inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-2.5 py-1 text-[12px] font-semibold"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {t.todos.newTodo}
+            <span>{t.todos.newTodo}</span>
           </button>
         </div>
       </div>
@@ -154,20 +183,20 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
       {showClusterForm && (
         <form
           onSubmit={(e) => void handleSaveCluster(e)}
-          className="grid grid-cols-1 gap-2 rounded-lg border border-slate-300 bg-white p-3 sm:grid-cols-4 dark:border-slate-700 dark:bg-slate-900"
+          className="td-surface td-border grid grid-cols-1 gap-2 rounded-md border p-3 sm:grid-cols-4"
         >
           <input
             required
             placeholder={t.todos.clusterNameLabel}
             value={clusterName}
             onChange={(e) => setClusterName(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800"
+            className="td-border rounded border bg-transparent px-2.5 py-1 text-xs"
           />
           <input
             placeholder={t.todos.clusterDescLabel}
             value={clusterDesc}
             onChange={(e) => setClusterDesc(e.target.value)}
-            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:col-span-2 dark:border-slate-600 dark:bg-slate-800"
+            className="td-border rounded border bg-transparent px-2.5 py-1 text-xs sm:col-span-2"
           />
           <div className="flex items-center gap-2">
             <input
@@ -175,11 +204,11 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
               value={clusterColor}
               onChange={(e) => setClusterColor(e.target.value)}
               aria-label="Cluster color"
-              className="h-8 w-8 cursor-pointer rounded border border-slate-300 bg-transparent"
+              className="h-7 w-7 cursor-pointer rounded border border-[#374151] bg-transparent"
             />
             <button
               type="submit"
-              className="flex-1 rounded-md bg-sky-600 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+              className="td-cta flex-1 rounded px-2.5 py-1 text-xs font-semibold"
             >
               {t.todos.saveCluster}
             </button>
@@ -190,261 +219,323 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
       {showTodoForm && (
         <form
           onSubmit={(e) => void handleSaveTodo(e)}
-          className="space-y-2.5 rounded-lg border border-slate-300 bg-white p-4 dark:border-slate-700 dark:bg-slate-900"
+          className="td-surface td-border space-y-2 rounded-md border p-3"
         >
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t.todos.titleLabel}
-              </label>
-              <input
-                required
-                value={todoTitle}
-                onChange={(e) => setTodoTitle(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t.todos.clusterLabel}
-              </label>
-              <select
-                value={todoCluster}
-                onChange={(e) => setTodoCluster(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800"
-              >
-                {snap.clusters.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t.todos.priorityLabel}
-              </label>
-              <select
-                value={todoPriority}
-                onChange={(e) => setTodoPriority(e.target.value as 'high' | 'normal' | 'low')}
-                className="w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800"
-              >
-                <option value="high">{t.todos.priorityHigh}</option>
-                <option value="normal">{t.todos.priorityNormal}</option>
-                <option value="low">{t.todos.priorityLow}</option>
-              </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t.todos.dueDateLabel}
-              </label>
-              <input
-                type="date"
-                value={todoDue}
-                onChange={(e) => setTodoDue(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 font-mono text-xs dark:border-slate-600 dark:bg-slate-800"
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t.todos.notesLabel}
-              </label>
-              <input
-                value={todoNotes}
-                onChange={(e) => setTodoNotes(e.target.value)}
-                className="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs dark:border-slate-600 dark:bg-slate-800"
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setShowTodoForm(false)}
-              className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium dark:border-slate-600"
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+            <input
+              required
+              autoFocus
+              placeholder={t.todos.titleLabel}
+              value={todoTitle}
+              onChange={(e) => setTodoTitle(e.target.value)}
+              className="td-border rounded border bg-transparent px-2.5 py-1 text-xs sm:col-span-2"
+            />
+            <select
+              value={todoCluster}
+              onChange={(e) => setTodoCluster(e.target.value)}
+              className="td-surface td-border rounded border px-2 py-1 text-xs"
             >
-              {t.todos.cancelBtn}
-            </button>
-            <button
-              type="submit"
-              className="rounded-md bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-700"
+              {snap.clusters.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={todoDue}
+              onChange={(e) => setTodoDue(e.target.value)}
+              className="td-border rounded border bg-transparent px-2 py-1 font-mono text-xs"
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+            <input
+              placeholder={t.todos.notesLabel}
+              value={todoNotes}
+              onChange={(e) => setTodoNotes(e.target.value)}
+              className="td-border rounded border bg-transparent px-2.5 py-1 text-xs sm:col-span-2"
+            />
+            <select
+              value={todoPriority}
+              onChange={(e) => setTodoPriority(e.target.value as 'high' | 'normal' | 'low')}
+              className="td-surface td-border rounded border px-2 py-1 text-xs"
             >
-              {t.todos.saveBtn}
-            </button>
+              <option value="high">{t.todos.priorityHigh}</option>
+              <option value="normal">{t.todos.priorityNormal}</option>
+              <option value="low">{t.todos.priorityLow}</option>
+            </select>
+            <div className="flex justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowTodoForm(false)}
+                className="td-border rounded border px-2.5 py-1 text-xs"
+              >
+                {t.todos.cancelBtn}
+              </button>
+              <button
+                type="submit"
+                className="td-cta rounded px-3 py-1 text-xs font-semibold"
+              >
+                {t.todos.saveBtn}
+              </button>
+            </div>
           </div>
         </form>
       )}
 
+      {/* Flat hairline list — zero nested boxes */}
       {snap.clusters.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+        <div className="td-border rounded-md border border-dashed p-8 text-center">
           <p className="text-sm font-semibold">{t.todos.noClustersTitle}</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.todos.noClustersDesc}</p>
+          <p className="td-muted mt-1 text-xs">{t.todos.noClustersDesc}</p>
         </div>
       ) : filteredTodos.length === 0 && filter !== 'all' ? (
-        <div className="rounded-lg border border-dashed border-slate-300 p-8 text-center dark:border-slate-700">
+        <div className="td-border rounded-md border border-dashed p-8 text-center">
           <p className="text-sm font-semibold">{t.todos.noFilteredTitle}</p>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{t.todos.noFilteredDesc}</p>
+          <p className="td-muted mt-1 text-xs">{t.todos.noFilteredDesc}</p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {snap.clusters.map((cluster) => {
-            const items = filteredTodos.filter((i) => i.cluster_id === cluster.id);
+        <div className="td-surface td-border overflow-hidden rounded-md border">
+          {snap.clusters.map((cluster, cIdx) => {
+            const items = filteredTodos
+              .filter((i) => i.cluster_id === cluster.id)
+              .sort((a, b) => {
+                const da = a.due_date ?? '9999-12-31';
+                const db = b.due_date ?? '9999-12-31';
+                return da.localeCompare(db);
+              });
             if (items.length === 0 && filter !== 'all') return null;
             return (
               <section
                 key={cluster.id}
-                className="rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+                className={cIdx > 0 ? 'td-border border-t' : ''}
               >
-                <div className="flex items-center justify-between border-b border-slate-200 px-3.5 py-2.5 dark:border-slate-800">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full"
-                        style={{ backgroundColor: cluster.color }}
-                      />
-                      <h3 className="truncate text-sm font-semibold">{cluster.name}</h3>
-                      <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
-                        ({items.length})
-                      </span>
-                    </div>
+                {/* Cluster divider bar */}
+                <div className="td-border flex items-center justify-between gap-2 border-b bg-[#f0f2f5]/70 px-3 py-1.5 dark:bg-[#1c222b]/70">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="h-2 w-2 shrink-0 rounded-full"
+                      style={{ backgroundColor: cluster.color }}
+                    />
+                    <h3 className="truncate text-[11px] font-semibold uppercase tracking-wide">
+                      {cluster.name}
+                    </h3>
+                    <span className="td-muted font-mono text-[10px] tabular-nums">
+                      {items.length}
+                    </span>
                     {cluster.description && (
-                      <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
-                        {cluster.description}
-                      </p>
+                      <span className="td-muted hidden truncate text-[11px] lg:inline">
+                        — {cluster.description}
+                      </span>
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <button
                       type="button"
                       onClick={() => openNewTodo(cluster.id)}
-                      className="rounded-md px-2 py-1 text-[11px] font-medium text-sky-600 hover:bg-sky-50 dark:text-sky-400 dark:hover:bg-sky-950/60"
+                      aria-label={`${t.todos.newTodo}: ${cluster.name}`}
+                      title={t.todos.newTodo}
+                      className="td-muted rounded p-0.5 hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
                     >
-                      + {t.todos.newTodo}
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setPendingDeleteCluster(cluster)}
                       aria-label={`${t.todos.deleteClusterTitle} ${cluster.name}`}
-                      className="rounded-md p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400"
+                      title={t.todos.deleteClusterTitle}
+                      className="td-muted rounded p-0.5 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
                     >
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      <Trash2 className="h-3 w-3" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
-                <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
+
+                {/* Dense 34px hairline rows */}
+                <div className="divide-y divide-[#e1e4ea] dark:divide-[#262e39]">
                   {items.map((item) => {
                     const isOverdue =
                       item.status === 'open' && !!item.due_date && item.due_date < snap.todayVn;
+                    const isToday = item.status === 'open' && item.due_date === snap.todayVn;
+                    const isExpanded = expandedId === item.id;
                     return (
                       <div
                         key={item.id}
-                        className="flex items-start gap-2.5 px-3.5 py-2.5 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                        className="group hover:bg-black/[0.02] dark:hover:bg-white/[0.025]"
                       >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            void setTodoStatus(
-                              item.id,
-                              item.status === 'done' ? 'open' : 'done'
-                            ).then((undo) => {
-                              onUndoCreated(undo);
-                              onRefresh();
-                            })
-                          }
-                          aria-label={item.status === 'done' ? t.todos.reopen : t.todos.markDone}
-                          className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${item.status === 'done'
-                              ? 'border-emerald-600 bg-emerald-600 text-white'
-                              : 'border-slate-400 hover:border-emerald-500 dark:border-slate-500'
-                            }`}
-                        >
-                          {item.status === 'done' && <Check className="h-3 w-3" aria-hidden="true" />}
-                        </button>
-                        <div className="min-w-0 flex-1">
-                          <div
-                            className={`font-medium ${item.status === 'done'
-                                ? 'text-slate-400 line-through'
-                                : 'text-slate-900 dark:text-slate-100'
-                              }`}
-                          >
-                            {item.title}
-                          </div>
-                          {item.notes && (
-                            <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                              {item.notes}
-                            </p>
-                          )}
-                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
-                            {item.priority === 'high' && (
-                              <span className="rounded bg-red-100 px-1.5 py-0.5 font-semibold text-red-700 dark:bg-red-900/50 dark:text-red-300">
-                                {t.todos.priorityHigh}
-                              </span>
-                            )}
-                            {item.due_date && (
-                              <span
-                                className={`rounded px-1.5 py-0.5 font-mono ${isOverdue
-                                    ? 'bg-red-100 font-semibold text-red-700 dark:bg-red-900/50 dark:text-red-300'
-                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
-                                  }`}
-                              >
-                                {item.due_date}
-                              </span>
-                            )}
-                            {item.source_job_id && (
-                              <span className="rounded bg-sky-100 px-1.5 py-0.5 text-sky-700 dark:bg-sky-900/50 dark:text-sky-300">
-                                {t.todos.sourceAuto}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {item.status === 'open' && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void deferTodo(item.id, addDaysToIsoDate(snap.todayVn, 1)).then(
-                                  (u) => {
-                                    onUndoCreated(u);
-                                    onRefresh();
-                                  }
-                                )
-                              }
-                              className="rounded px-1.5 py-1 text-[11px] text-slate-500 hover:bg-slate-200 dark:text-slate-400 dark:hover:bg-slate-700"
-                            >
-                              {t.todos.moveTomorrow}
-                            </button>
-                          )}
+                        <div className="flex items-center gap-2.5 px-3 py-1.5">
                           <button
                             type="button"
                             onClick={() =>
                               void setTodoStatus(
                                 item.id,
-                                item.status === 'done' ? 'open' : 'archived'
-                              ).then((u) => {
-                                onUndoCreated(u);
+                                item.status === 'done' ? 'open' : 'done'
+                              ).then((undo) => {
+                                onUndoCreated(undo);
                                 onRefresh();
                               })
                             }
-                            aria-label={item.status === 'done' ? t.todos.reopen : t.todos.archive}
-                            title={item.status === 'done' ? t.todos.reopen : t.todos.archive}
-                            className="rounded p-1 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700"
+                            aria-label={item.status === 'done' ? t.todos.reopen : t.todos.markDone}
+                            className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border transition-colors ${
+                              item.status === 'done'
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-[#8b94a3] hover:border-emerald-500'
+                            }`}
                           >
-                            {item.status === 'done' ? (
-                              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-                            ) : (
-                              <Archive className="h-3.5 w-3.5" aria-hidden="true" />
-                            )}
+                            {item.status === 'done' && <Check className="h-2.5 w-2.5" aria-hidden="true" />}
                           </button>
+
                           <button
                             type="button"
-                            onClick={() => setPendingDeleteTodo(item)}
-                            aria-label={t.todos.deletePermanent}
-                            title={t.todos.deletePermanent}
-                            className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400"
+                            onClick={() => setExpandedId(isExpanded ? null : item.id)}
+                            className="flex min-w-0 flex-1 items-baseline gap-2 text-left focus:outline-none"
                           >
-                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span
+                              className={`truncate text-[12.5px] ${
+                                item.status === 'done'
+                                  ? 'td-muted line-through'
+                                  : 'font-medium'
+                              }`}
+                            >
+                              {item.title}
+                            </span>
+                            {item.notes && !isExpanded && (
+                              <span className="td-muted hidden min-w-0 flex-1 truncate text-[11.5px] xl:inline">
+                                {item.notes}
+                              </span>
+                            )}
                           </button>
+
+                          <div className="flex shrink-0 items-center gap-2.5">
+                            {item.priority === 'high' && item.status === 'open' && (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold uppercase tracking-wide text-red-600 dark:text-red-400"
+                                title={t.todos.priorityHigh}
+                              >
+                                <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                                <span className="hidden sm:inline">{t.todos.priorityHigh}</span>
+                              </span>
+                            )}
+                            {item.source_job_id && (
+                              <span className="td-muted hidden font-mono text-[10px] md:inline">
+                                AUTO
+                              </span>
+                            )}
+                            {item.due_date && (
+                              <span
+                                title={item.due_date}
+                                className={`w-10 text-right font-mono text-[11px] tabular-nums ${
+                                  isOverdue
+                                    ? 'font-semibold text-red-600 dark:text-red-400'
+                                    : isToday
+                                      ? 'font-semibold text-blue-600 dark:text-blue-400'
+                                      : 'td-muted'
+                                }`}
+                              >
+                                {formatShortDue(item.due_date)}
+                              </span>
+                            )}
+
+                            {/* Actions hidden at rest so due dates align flush right; hover or expand row reveals them */}
+                            <div className="hidden shrink-0 items-center gap-0.5 sm:group-hover:flex sm:group-focus-within:flex">
+                              {item.status === 'open' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void deferTodo(
+                                      item.id,
+                                      addDaysToIsoDate(snap.todayVn, 1)
+                                    ).then((u) => {
+                                      onUndoCreated(u);
+                                      onRefresh();
+                                    })
+                                  }
+                                  className="td-muted whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
+                                >
+                                  {t.todos.moveTomorrow}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void setTodoStatus(
+                                    item.id,
+                                    item.status === 'done' ? 'open' : 'archived'
+                                  ).then((u) => {
+                                    onUndoCreated(u);
+                                    onRefresh();
+                                  })
+                                }
+                                aria-label={item.status === 'done' ? t.todos.reopen : t.todos.archive}
+                                title={item.status === 'done' ? t.todos.reopen : t.todos.archive}
+                                className="td-muted rounded p-1 hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
+                              >
+                                {item.status === 'done' ? (
+                                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                ) : (
+                                  <Archive className="h-3 w-3" aria-hidden="true" />
+                                )}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteTodo(item)}
+                                aria-label={t.todos.deletePermanent}
+                                title={t.todos.deletePermanent}
+                                className="td-muted rounded p-1 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+                              >
+                                <Trash2 className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </div>
                         </div>
+                        {isExpanded && (
+                          <div className="space-y-1.5 px-9 pb-2 text-[11.5px]">
+                            {item.notes && (
+                              <p className="td-muted leading-relaxed">{item.notes}</p>
+                            )}
+                            <div className="flex flex-wrap items-center gap-1.5 sm:hidden">
+                              {item.status === 'open' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void deferTodo(
+                                      item.id,
+                                      addDaysToIsoDate(snap.todayVn, 1)
+                                    ).then((u) => {
+                                      onUndoCreated(u);
+                                      onRefresh();
+                                    })
+                                  }
+                                  className="td-border rounded border px-2 py-0.5 text-[11px]"
+                                >
+                                  {t.todos.moveTomorrow}
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void setTodoStatus(
+                                    item.id,
+                                    item.status === 'done' ? 'open' : 'archived'
+                                  ).then((u) => {
+                                    onUndoCreated(u);
+                                    onRefresh();
+                                  })
+                                }
+                                className="td-border rounded border px-2 py-0.5 text-[11px]"
+                              >
+                                {item.status === 'done' ? t.todos.reopen : t.todos.archive}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setPendingDeleteTodo(item)}
+                                className="rounded border border-red-500/40 px-2 py-0.5 text-[11px] text-red-600 dark:text-red-400"
+                              >
+                                {t.todos.deletePermanent}
+                              </button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     );
                   })}
@@ -491,4 +582,3 @@ export function TodosTab({ snap, t, onRefresh, onUndoCreated }: TodosTabProps) {
     </div>
   );
 }
-
