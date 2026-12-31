@@ -10,10 +10,23 @@ interface AuditTabProps {
   t: TranslationDict;
 }
 
-// UX: Reverse-chronological hairline table. Human summaries inline; technical logs expand cleanly inside table row.
+type AuditFilter = 'all' | 'success' | 'failed' | 'missed' | 'reminder_ready';
+
+// UX: Reverse-chronological hairline table with quick status filter chips; technical logs expand inline.
 export function AuditTab({ snap, t }: AuditTabProps) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [filter, setFilter] = useState<AuditFilter>('all');
   const lang = snap.config.lang;
+
+  const counts = {
+    all: snap.runs.length,
+    success: snap.runs.filter((r) => r.status === 'success').length,
+    failed: snap.runs.filter((r) => r.status === 'failed').length,
+    missed: snap.runs.filter((r) => r.status === 'missed').length,
+    reminder_ready: snap.runs.filter((r) => r.status === 'reminder_ready').length,
+  };
+  const filteredRuns =
+    filter === 'all' ? snap.runs : snap.runs.filter((r) => r.status === filter);
 
   const statusMeta = (status: RunStatus) => {
     switch (status) {
@@ -38,9 +51,49 @@ export function AuditTab({ snap, t }: AuditTabProps) {
 
   return (
     <div className="space-y-3">
-      <p className="td-muted text-[12px]">{t.audit.subtitle}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="td-no-scrollbar flex items-center gap-1 overflow-x-auto">
+          {(
+            [
+              ['all', t.audit.filterAll, counts.all],
+              ['success', t.audit.filterSuccess, counts.success],
+              ['failed', t.audit.filterFailed, counts.failed],
+              ['missed', t.audit.filterMissed, counts.missed],
+              ['reminder_ready', t.audit.filterReminder, counts.reminder_ready],
+            ] as const
+          ).map(([k, lbl, cnt]) => {
+            const active = filter === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => setFilter(k)}
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2.5 py-1 text-[12px] transition-colors ${
+                  active
+                    ? 'bg-black/10 font-semibold text-[color:var(--td-text)] dark:bg-white/10'
+                    : 'td-muted hover:bg-black/5 hover:text-[color:var(--td-text)] dark:hover:bg-white/5'
+                }`}
+              >
+                <span>{lbl}</span>
+                <span
+                  className={`font-mono text-[10px] tabular-nums ${
+                    k === 'failed' && cnt > 0
+                      ? 'font-semibold text-red-700 dark:text-red-400'
+                      : k === 'missed' && cnt > 0
+                        ? 'font-semibold text-amber-700 dark:text-amber-400'
+                        : ''
+                  }`}
+                >
+                  {cnt}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <p className="td-muted text-[11.5px]">{t.audit.subtitle}</p>
+      </div>
 
-      {snap.runs.length === 0 ? (
+      {filteredRuns.length === 0 ? (
         <div className="td-border rounded-md border border-dashed p-8 text-center">
           <p className="text-sm font-semibold">{t.audit.emptyTitle}</p>
           <p className="td-muted mt-1 text-xs">{t.audit.emptyDesc}</p>
@@ -60,7 +113,7 @@ export function AuditTab({ snap, t }: AuditTabProps) {
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--td-border)]">
-              {snap.runs.map((r: RunRecord) => {
+              {filteredRuns.map((r: RunRecord) => {
                 const meta = statusMeta(r.status);
                 const open = !!expanded[r.id];
                 const hasLog = r.log_excerpt.trim().length > 0;

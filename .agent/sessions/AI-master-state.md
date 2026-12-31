@@ -1,18 +1,18 @@
-# AI-master-state — TaskDock (Product Seat 1) — rewrite 2026-12-31 — v0.4.0 Released
+# AI-master-state — TaskDock (Product Seat 1) — rewrite 2026-12-31 — v0.4.1 Released
 
 ## Đọc theo thứ tự
-1. PROJECT_MAP.md                       ← toàn cảnh sản phẩm `v0.4.0`, kiến trúc `mcp.rs` & backlog `v0.5.0`
+1. PROJECT_MAP.md                       ← toàn cảnh sản phẩm `v0.4.1`, kiến trúc `mcp.rs` & backlog `v0.5.0`
 2. AGENTS.md                            ← ranh giới Ghế 1 (Product) vs Ghế 2 (Personal Task Ops) & luật M23
-3. .agent/logs/2026-12-31.md            ← nhật ký triển khai `taskdock-cli mcp` và phát hành `v0.4.0`
+3. .agent/logs/2026-12-31.md            ← nhật ký `taskdock-cli mcp`, nút `×` Bỏ qua, Settings 2 cột & phát hành `v0.4.1`
 4. docs/LOCAL_AI_AND_AGENT_API.md       ← đặc tả AI Nội bộ, Local Agent API & MCP stdio server `taskdock-cli mcp`
 5. docs/GITHUB_SYNC_GUIDE.md            ← hợp đồng đồng bộ đa máy TD1:... & Private Hub (tùy chọn)
 
 ## Trạng thái hiện tại (delta chưa vào file chung)
-- **TaskDock `v0.4.0`** đã merge lên `main`, kiểm chứng độc lập PASS 100% (`SCHEMA_EXACT`, `0` token leak, khóa biên cụm `--cluster-config` chặn xuyên cụm), chạy Chốt 3 `release-check`, đóng gói NSIS `.exe` + Portable `.zip` + `SHA256SUMS.txt`, xuất GitHub Release `v0.4.0`, và cài đặt ổn định vào `%LOCALAPPDATA%\Programs\TaskDock\` (gồm cả `TaskDock.exe` lẫn `taskdock-cli.exe`).
-- Điểm nổi bật `v0.4.0`: MCP stdio server thuần Rust (`taskdock-cli mcp`, 6 tool chuẩn, không cần Python, `no_proxy` loopback `127.0.0.1`, dedup, khóa cụm, SQLite fallback/fail-open) + giao diện Anti-AI-UI mật độ cao đã dọn sạch `Sparkles` và card lồng card.
+- **TaskDock `v0.4.1`** đã chốt trọn bộ 5 điểm review UI + nút `×` Bỏ qua/Không làm (chặn tạo lại task zombie trên MCP) + Settings 2 cột tràn khung (kèm khối chép cấu hình MCP & đổi giao diện/ngôn ngữ tức thì) + sửa việc nội tuyến (`Pencil`) + xem trước ghi chú ở `1240px` + header Popover 1 dòng + lọc trạng thái Nhật ký + CTA xanh Dark Mode (`5.17:1` WCAG AA).
+- Đã kiểm Chốt 3 `release-check --version 0.4.1`, merge `main`, xuất GitHub Release `v0.4.1` (NSIS `.exe` + Portable `.zip` + `SHA256SUMS.txt`) và cài cố định vào `%LOCALAPPDATA%\Programs\TaskDock\` (`TaskDock.exe` + `taskdock-cli.exe`).
 
 ## Quyết định chờ Owner
-- Chuyển cấu hình MCP (Antigravity / Claude Code / Codex) 1 lần sang đường dẫn cố định `%LOCALAPPDATA%\Programs\TaskDock\taskdock-cli.exe` `["mcp"]` khi thuận tiện, và chọn ưu tiên đầu tiên cho `v0.5.0` (Update Checker opt-in hay Winget manifest).
+- Chọn ưu tiên mở đầu `v0.5.0` (Update Checker opt-in, multi-PC soak test hay Winget manifest).
 
 ## Việc đầu tiên của phiên sau
 - Chạy `python -I -X utf8 .githooks/master_guard_fallback.py preflight --repo .` (xác nhận `STATUS: READY`, `drift = 0`), mở nhánh `feat/v0.5-*` khi bắt đầu tính năng mới.

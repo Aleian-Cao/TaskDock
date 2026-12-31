@@ -2,7 +2,12 @@
 
 A lightweight Windows 11 taskbar-pinned work queue, **privacy-first Local AI task assistant**, **agent-callable localhost task hub**, and **Zero-LLM** recurring automation runner built with **Tauri v2 (pure Rust)** + **React 18 / Tailwind CSS 3**.
 
-## What's New in v0.4.0
+## What's New in v0.4.1
+
+- **1-Click Skip / Won't-Do (`×`) + MCP Zombie-Task Guard:** Adds a compact `×` button directly beneath each Popover checkbox (non-destructive `archived` with Undo Toast), a **Skipped** filter tab with 1-click reopen in Tasks, a `Skipped / Won't Do` section in `TODO_LIVE.md`, and automatic MCP protection (`taskdock_today` surfaces `skipped_by_owner`, `taskdock_upsert` returns `action: "skipped_by_owner"` instead of recreating declined tasks, and `taskdock_weekly_review` includes `skipped_recent`).
+- **Full-Canvas 2-Pane Desktop Settings & UI Polish:** Upgraded Settings into a Linear/VS Code-style left navigation rail + spacious right key-value panes (live theme/language switching, zero clipping, ready-to-copy `taskdock-cli mcp` JSON snippet); added inline **Edit Task** button + `1240px` notes preview in Tasks, single-line Popover counter strip, calm rest-state Jobs actions, Audit status filters, and a refined blue primary CTA in Dark Mode (`5.17:1` WCAG AA).
+
+## Highlights from v0.4.0
 
 - **Zero-Python Native Rust MCP Stdio Server (`taskdock-cli mcp`):** Ships directly inside `taskdock-cli.exe` with JSON-RPC 2.0 stdio transport (`2025-06-18` / `2025-03-26` / `2024-11-05`) and 6 drop-in safe tools (`taskdock_health`, `taskdock_today`, `taskdock_upsert`, `taskdock_done`, `taskdock_weekly_review`, `taskdock_sync`). Connects strictly to loopback `127.0.0.1` (`no_proxy`, dynamic token reload, zero token leakage), enforces deduplication and cluster boundaries (with optional `--cluster` / `--cluster-config` server lock), blocks `DELETE` and shell `/run`, and falls back cleanly to direct SQLite WAL or structured `OFFLINE` when `TaskDock.exe` is closed.
 - **Anti-AI-UI & High-Density Polish:** Flattened Settings into a single zero-scroll hairline sheet (`divide-y` with progressive `<details>` disclosure), flattened Smart Task Intake Step 2 into a crisp tabular G2 approval view with zero nested cards or decorative badges, and banned `Sparkles` icons programmatically in `web/scripts/check-contracts.mjs`.
@@ -32,8 +37,8 @@ A lightweight Windows 11 taskbar-pinned work queue, **privacy-first Local AI tas
 
 Download the latest release from [GitHub Releases](https://github.com/Aleian-Cao/TaskDock/releases):
 
-- **Per-User Installer (`TaskDock_0.4.0_x64-setup.exe`):** Installs into `%LOCALAPPDATA%\Programs\TaskDock` with Start Menu & optional Desktop shortcuts — no Administrator/UAC prompt needed.
-- **Portable ZIP (`TaskDock-v0.4.0-win-x64-portable.zip`):** Extract anywhere and run `TaskDock.exe` (includes `taskdock-cli.exe`, `README_INSTALL.txt`, and `LICENSE`). Drop a team `ai-profile.json` next to `TaskDock.exe` for zero-config Local AI onboarding.
+- **Per-User Installer (`TaskDock_0.4.1_x64-setup.exe`):** Installs into `%LOCALAPPDATA%\Programs\TaskDock` with Start Menu & optional Desktop shortcuts — no Administrator/UAC prompt needed.
+- **Portable ZIP (`TaskDock-v0.4.1-win-x64-portable.zip`):** Extract anywhere and run `TaskDock.exe` (includes `taskdock-cli.exe`, `README_INSTALL.txt`, and `LICENSE`). Drop a team `ai-profile.json` next to `TaskDock.exe` for zero-config Local AI onboarding.
 - Verify integrity against `SHA256SUMS.txt` (`Get-FileHash -Algorithm SHA256 <file>`).
 
 ## Documentation
@@ -70,15 +75,15 @@ cargo build --release -p taskdock-cli -p taskdock
 
 ```powershell
 # Full validation + release binaries + NSIS installer + Portable ZIP + SHA256SUMS.txt
-.\tools\build_release.ps1 -Version "0.4.0"
+.\tools\build_release.ps1 -Version "0.4.1"
 
 # Package without re-running tests (e.g. right after manual verification)
-.\tools\build_release.ps1 -Version "0.4.0" -SkipTests
+.\tools\build_release.ps1 -Version "0.4.1" -SkipTests
 ```
 
-Outputs are written to `dist-release\v0.4.0\` (gitignored):
-- `TaskDock_0.4.0_x64-setup.exe`
-- `TaskDock-v0.4.0-win-x64-portable.zip`
+Outputs are written to `dist-release\v0.4.1\` (gitignored):
+- `TaskDock_0.4.1_x64-setup.exe`
+- `TaskDock-v0.4.1-win-x64-portable.zip`
 - `SHA256SUMS.txt`
 
 ## Pre-Commit Safety Hook

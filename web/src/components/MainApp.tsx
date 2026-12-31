@@ -339,6 +339,7 @@ export function MainApp() {
             snap={snap}
             t={t}
             onRefresh={refresh}
+            onAppearanceChange={handleAppearancePatch}
             focusSection={settingsFocusSection}
             onFocusSectionHandled={() => setSettingsFocusSection(null)}
           />

@@ -2,6 +2,7 @@ import {
   Check,
   FolderPlus,
   ListPlus,
+  Pencil,
   Plus,
   RotateCcw,
   Search,
@@ -76,6 +77,16 @@ export function TodosTab({
     setTodoPriority('normal');
     setTodoDue(snap.todayVn);
     setTodoNotes('');
+    setShowTodoForm(true);
+  };
+
+  const openEditTodo = (item: TodoItem) => {
+    setEditingTodo(item);
+    setTodoTitle(item.title);
+    setTodoCluster(item.cluster_id);
+    setTodoPriority(item.priority);
+    setTodoDue(item.due_date ?? '');
+    setTodoNotes(item.notes);
     setShowTodoForm(true);
   };
 
@@ -282,6 +293,9 @@ export function TodosTab({
           onSubmit={(e) => void handleSaveTodo(e)}
           className="td-surface td-border space-y-2 rounded-md border p-3"
         >
+          <div className="td-muted text-[11px] font-semibold uppercase tracking-wide">
+            {editingTodo ? t.todos.editTodo : t.todos.newTodo}
+          </div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
             <input
               required
@@ -472,7 +486,7 @@ export function TodosTab({
                               {item.title}
                             </span>
                             {item.notes && !isExpanded && (
-                              <span className="td-muted hidden min-w-0 flex-1 truncate text-[11.5px] xl:inline">
+                              <span className="td-muted hidden min-w-0 flex-1 truncate text-[11.5px] lg:inline">
                                 {item.notes}
                               </span>
                             )}
@@ -552,6 +566,16 @@ export function TodosTab({
                               )}
                               <button
                                 type="button"
+                                data-edit-todo-btn="true"
+                                onClick={() => openEditTodo(item)}
+                                aria-label={`${t.todos.editTodo}: ${item.title}`}
+                                title={t.todos.editTodo}
+                                className="td-muted rounded p-1 hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
+                              >
+                                <Pencil className="h-3 w-3" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
                                 onClick={() =>
                                   void setTodoStatus(
                                     item.id,
@@ -619,6 +643,13 @@ export function TodosTab({
                                   {t.todos.moveTomorrow}
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => openEditTodo(item)}
+                                className="td-border rounded border px-2 py-0.5 text-[11px]"
+                              >
+                                {t.todos.editTodo}
+                              </button>
                               <button
                                 type="button"
                                 onClick={() =>

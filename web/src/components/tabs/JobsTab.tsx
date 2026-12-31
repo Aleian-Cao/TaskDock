@@ -501,54 +501,58 @@ export function JobsTab({ snap, t, liveLogs, onRefresh, onUndoCreated }: JobsTab
                             {t.jobs.runNow}
                           </button>
                         )}
-                        {j.action.copy_prompt && (
+                        <span className="inline-flex items-center gap-0.5 opacity-55 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+                          {j.action.copy_prompt && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void copyToClipboard(j.action.copy_prompt!).then((ok) => {
+                                  if (ok) {
+                                    setCopiedId(j.id);
+                                    window.setTimeout(() => setCopiedId(null), 1500);
+                                  }
+                                });
+                              }}
+                              aria-label={t.popover.copyPrompt}
+                              title={t.popover.copyPrompt}
+                              className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                            >
+                              {copiedId === j.id ? (
+                                <Check className="h-3 w-3 text-emerald-500" />
+                              ) : (
+                                <Copy className="h-3 w-3" />
+                              )}
+                            </button>
+                          )}
+                          {j.action.open_path && (
+                            <button
+                              type="button"
+                              onClick={() => void openLocalPath(j.action.open_path!)}
+                              aria-label={t.popover.openFolder}
+                              title={t.popover.openFolder}
+                              className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                            >
+                              <FolderOpen className="h-3 w-3" />
+                            </button>
+                          )}
                           <button
                             type="button"
-                            onClick={() => {
-                              void copyToClipboard(j.action.copy_prompt!).then((ok) => {
-                                if (ok) {
-                                  setCopiedId(j.id);
-                                  window.setTimeout(() => setCopiedId(null), 1500);
-                                }
-                              });
-                            }}
-                            aria-label={t.popover.copyPrompt}
-                            title={t.popover.copyPrompt}
-                            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                            onClick={() => openEdit(j)}
+                            title={t.jobs.editJob}
+                            className="td-muted rounded px-1.5 py-0.5 text-[10.5px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
                           >
-                            {copiedId === j.id ? (
-                              <Check className="h-3 w-3 text-emerald-500" />
-                            ) : (
-                              <Copy className="h-3 w-3" />
-                            )}
+                            {t.jobs.editJob}
                           </button>
-                        )}
-                        {j.action.open_path && (
                           <button
                             type="button"
-                            onClick={() => void openLocalPath(j.action.open_path!)}
-                            aria-label={t.popover.openFolder}
-                            title={t.popover.openFolder}
-                            className="td-muted rounded p-1 hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                            onClick={() => setPendingDelete(j)}
+                            aria-label={t.jobs.deleteJob}
+                            title={t.jobs.deleteJob}
+                            className="td-muted rounded p-1 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
                           >
-                            <FolderOpen className="h-3 w-3" />
+                            <Trash2 className="h-3 w-3" aria-hidden="true" />
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => openEdit(j)}
-                          className="td-muted rounded px-1.5 py-0.5 text-[10.5px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
-                        >
-                          {t.jobs.editJob}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPendingDelete(j)}
-                          aria-label={t.jobs.deleteJob}
-                          className="td-muted rounded p-1 hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
-                        >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
-                        </button>
+                        </span>
                       </div>
                     </td>
                   </tr>

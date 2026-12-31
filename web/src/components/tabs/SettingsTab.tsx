@@ -55,6 +55,11 @@ interface SettingsTabProps {
   snap: Snapshot;
   t: TranslationDict;
   onRefresh: () => void;
+  onAppearanceChange?: (patch: {
+    theme?: AppConfig['theme'];
+    lang?: AppConfig['lang'];
+    seasonalUi?: boolean;
+  }) => void;
   focusSection?: 'ai' | null;
   onFocusSectionHandled?: () => void;
 }
@@ -67,6 +72,7 @@ export function SettingsTab({
   snap,
   t,
   onRefresh,
+  onAppearanceChange,
   focusSection,
   onFocusSectionHandled,
 }: SettingsTabProps) {
@@ -120,6 +126,7 @@ export function SettingsTab({
   const [apiCopiedUrl, setApiCopiedUrl] = useState(false);
   const [apiCopiedToken, setApiCopiedToken] = useState(false);
   const [apiCopiedExample, setApiCopiedExample] = useState(false);
+  const [apiCopiedMcp, setApiCopiedMcp] = useState(false);
   const [apiRotating, setApiRotating] = useState(false);
   const [apiNotice, setApiNotice] = useState<string | null>(null);
   const [apiError, setApiError] = useState<string | null>(null);
@@ -372,12 +379,35 @@ export function SettingsTab({
   const activeApiDiscoveryPath =
     localApiInfo?.discoveryPath ?? snap.localApiDiscoveryPath;
   const localApiExampleSnippet = [
-    '$api = Get-Content "$env:LOCALAPPDATA\\TaskDock\\local-api.json" | ConvertFrom-Json',
+    '$f = "$env:LOCALAPPDATA\\TaskDock\\local-api.json"',
+    '$api = Get-Content $f | ConvertFrom-Json',
     '$hdr = @{ Authorization = "Bearer $($api.token)" }',
     'Invoke-RestMethod "$($api.base_url)/summary" -Headers $hdr',
     '',
-    `curl -H "Authorization: Bearer <TOKEN>" "${activeApiBaseUrl ?? 'http://127.0.0.1:47821/v1'}/summary"`,
+    `curl -H "Authorization: Bearer <TOKEN>" \\`,
+    `  "${activeApiBaseUrl ?? 'http://127.0.0.1:47821/v1'}/summary"`,
   ].join('\n');
+
+  const mcpConfigSnippet = JSON.stringify(
+    {
+      mcpServers: {
+        taskdock: {
+          command: '%LOCALAPPDATA%\\Programs\\TaskDock\\taskdock-cli.exe',
+          args: ['mcp'],
+        },
+      },
+    },
+    null,
+    2
+  );
+
+  const handleCopyMcpConfig = async () => {
+    const ok = await copyToClipboard(mcpConfigSnippet);
+    if (ok) {
+      setApiCopiedMcp(true);
+      window.setTimeout(() => setApiCopiedMcp(false), 2000);
+    }
+  };
 
   const handleCopyApiUrl = async () => {
     if (!activeApiBaseUrl) return;
@@ -978,9 +1008,11 @@ export function SettingsTab({
                       </label>
                       <select
                         value={draft.theme}
-                        onChange={(e) =>
-                          setDraft({ ...draft, theme: e.target.value as AppConfig['theme'] })
-                        }
+                        onChange={(e) => {
+                          const next = e.target.value as AppConfig['theme'];
+                          setDraft({ ...draft, theme: next });
+                          onAppearanceChange?.({ theme: next });
+                        }}
                         className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px]"
                       >
                         <option value="dark">{t.settings.themeDark}</option>
@@ -995,9 +1027,11 @@ export function SettingsTab({
                       </label>
                       <select
                         value={draft.lang}
-                        onChange={(e) =>
-                          setDraft({ ...draft, lang: e.target.value as AppConfig['lang'] })
-                        }
+                        onChange={(e) => {
+                          const next = e.target.value as AppConfig['lang'];
+                          setDraft({ ...draft, lang: next });
+                          onAppearanceChange?.({ lang: next });
+                        }}
                         className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px]"
                       >
                         <option value="vi">Tiếng Việt</option>
@@ -1057,7 +1091,11 @@ export function SettingsTab({
                       <input
                         type="checkbox"
                         checked={draft.seasonal_ui}
-                        onChange={(e) => setDraft({ ...draft, seasonal_ui: e.target.checked })}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setDraft({ ...draft, seasonal_ui: next });
+                          onAppearanceChange?.({ seasonalUi: next });
+                        }}
                       />
                       <span>{t.settings.seasonalLabel}</span>
                     </label>
@@ -1615,6 +1653,39 @@ export function SettingsTab({
                     <pre className="overflow-x-auto p-3 font-mono text-[10.5px] leading-relaxed">
                       {localApiExampleSnippet}
                     </pre>
+                  </div>
+                </div>
+
+                {/* Row 5: Native Rust MCP Stdio Server (v0.4.0+) */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div>
+                    <div className="text-[12.5px] font-medium">{t.settings.rowApiMcp}</div>
+                    <div className="td-muted mt-0.5 font-mono text-[10.5px]">taskdock-cli mcp</div>
+                  </div>
+                  <div className="min-w-0 space-y-2">
+                    <div className="td-surface-subtle td-border overflow-hidden rounded-md border">
+                      <div className="td-border flex items-center justify-between border-b px-3 py-1.5">
+                        <span className="td-muted font-mono text-[10.5px]">JSON-RPC 2.0 · stdio · 6 tools</span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyMcpConfig()}
+                          className="td-surface td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                        >
+                          {apiCopiedMcp ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>
+                            {apiCopiedMcp ? t.settings.localApiMcpCopied : t.settings.localApiMcpCopyBtn}
+                          </span>
+                        </button>
+                      </div>
+                      <pre className="overflow-x-auto p-3 font-mono text-[10.5px] leading-relaxed">
+                        {mcpConfigSnippet}
+                      </pre>
+                    </div>
+                    <p className="td-muted text-[11px]">{t.settings.localApiMcpHint}</p>
                   </div>
                 </div>
               </div>

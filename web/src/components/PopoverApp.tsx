@@ -242,50 +242,55 @@ export function PopoverApp() {
               <div>
                 {snap.nowVn} · {snap.nowLocal}
               </div>
-              <div className="flex flex-wrap items-center gap-x-1.5">
-                <span
-                  className={
-                    snap.counts.missed_jobs > 0
-                      ? isIns
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                {(() => {
+                  const chips: Array<{ key: string; cls: string; text: string }> = [];
+                  if (snap.counts.missed_jobs > 0) {
+                    chips.push({
+                      key: 'missed',
+                      cls: isIns
                         ? 'font-semibold text-amber-300'
-                        : 'font-semibold text-amber-700 dark:text-amber-400'
-                      : ''
+                        : 'font-semibold text-amber-700 dark:text-amber-400',
+                      text: `${snap.counts.missed_jobs} ${t.counts.missed.toLowerCase()}`,
+                    });
                   }
-                >
-                  {snap.counts.missed_jobs} {t.counts.missed.toLowerCase()}
-                </span>
-                <span>·</span>
-                <span
-                  className={
-                    snap.counts.overdue > 0
-                      ? isIns
+                  if (snap.counts.overdue > 0) {
+                    chips.push({
+                      key: 'overdue',
+                      cls: isIns
                         ? 'font-semibold text-rose-300'
-                        : 'font-semibold text-red-700 dark:text-red-400'
-                      : ''
+                        : 'font-semibold text-red-700 dark:text-red-400',
+                      text: `${snap.counts.overdue} ${t.counts.overdue.toLowerCase()}`,
+                    });
                   }
-                >
-                  {snap.counts.overdue} {t.counts.overdue.toLowerCase()}
-                </span>
-                <span>·</span>
-                <span>
-                  {snap.counts.due_today} {t.counts.today.toLowerCase()}
-                </span>
-                <span>·</span>
-                <span
-                  className={
-                    snap.counts.upcoming > 0
-                      ? isIns
-                        ? 'font-semibold text-sky-200'
-                        : 'font-semibold text-blue-700 dark:text-sky-300'
-                      : ''
+                  chips.push({
+                    key: 'today',
+                    cls: '',
+                    text: `${snap.counts.due_today} ${t.counts.today.toLowerCase()}`,
+                  });
+                  chips.push({
+                    key: 'upcoming',
+                    cls:
+                      snap.counts.upcoming > 0
+                        ? isIns
+                          ? 'font-semibold text-sky-200'
+                          : 'font-semibold text-blue-700 dark:text-sky-300'
+                        : '',
+                    text: `${snap.counts.upcoming} ${t.counts.upcoming.toLowerCase()}`,
+                  });
+                  if (snap.counts.done_today > 0) {
+                    chips.push({
+                      key: 'done',
+                      cls: '',
+                      text: `${snap.counts.done_today} ${t.counts.doneToday.toLowerCase()}`,
+                    });
                   }
-                >
-                  {snap.counts.upcoming} {t.counts.upcoming.toLowerCase()}
-                </span>
-                <span>·</span>
-                <span>
-                  {snap.counts.done_today} {t.counts.doneToday.toLowerCase()}
-                </span>
+                  return chips.map((c) => (
+                    <span key={c.key} className={c.cls}>
+                      {c.text}
+                    </span>
+                  ));
+                })()}
               </div>
             </div>
           )}
@@ -528,7 +533,7 @@ export function PopoverApp() {
                       </button>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-[12px] font-medium leading-snug">
+                      <div title={item.title} className="line-clamp-2 text-[12px] font-medium leading-snug">
                         {item.title}
                       </div>
                       <div className="td-muted mt-0.5 flex items-center gap-2 text-[10px]">
@@ -614,7 +619,7 @@ export function PopoverApp() {
                       </button>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-[12px] font-medium leading-snug">
+                      <div title={item.title} className="line-clamp-2 text-[12px] font-medium leading-snug">
                         {item.title}
                       </div>
                       <div className="td-muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
@@ -710,7 +715,7 @@ export function PopoverApp() {
                       </button>
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="line-clamp-2 text-[12px] font-medium leading-snug">
+                      <div title={item.title} className="line-clamp-2 text-[12px] font-medium leading-snug">
                         {item.title}
                       </div>
                       <div className="td-muted mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px]">
