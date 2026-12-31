@@ -112,7 +112,7 @@ TaskDock tích hợp sẵn máy chủ HTTP/1.1 viết thuần Rust để các AI
 | `POST /v1/todos` | Bearer | Tạo đầu việc mới + Undo + tự làm mới UI. Body JSON: `title` *(bắt buộc)*, `cluster`, `priority` (`high\|normal\|low`), `due_date` (`YYYY-MM-DD`), `focus_date`, `notes`, `source_agent`. |
 | `PATCH /v1/todos/:id` | Bearer | Cập nhật từng phần (`title`, `notes`, `priority`, `due_date`, `focus_date`, `status`, `source_agent`) kèm Undo. |
 | `POST /v1/todos/:id/done` | Bearer | Đánh dấu hoàn thành đầu việc kèm Undo. |
-| `POST /v1/todos/:id/focus` | Bearer | Ghim làm hôm nay (mặc định ngày VN hôm nay, hoặc `{ "date": "YYYY-MM-DD" }`, hoặc `{ "date": null }` / `{ "clear": true }` để bỏ ghim). |
+| `POST /v1/todos/:id/focus` | Bearer | Ghim làm hôm nay (mặc định ngày VN hôm nay, hoặc `{ "date": "YYYY-MM-DD" }`, hoặc `{ "date": null }` / `{ "focus_date": null }` để bỏ ghim). |
 | `POST /v1/todos/:id/defer` | Bearer | Dời hạn chót `due_date`: `{ "due_date": "YYYY-MM-DD" }` (kèm Undo). |
 | `POST /v1/ai/intake` | Bearer | Gọi AI nội bộ trích xuất đề xuất từ `{ "text": "...", "hint": "...", "images": [...] }` — **chỉ trả bản nháp `IntakeResult`, không tự ghi vào DB**. |
 | `POST /v1/sync` | Bearer | Chạy đồng bộ Git Private Hub theo cơ chế fail-closed và trả về `SyncReport`. |
@@ -141,12 +141,12 @@ $body = @{
 $created = Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos" `
     -Headers $headers -ContentType "application/json" -Body $body
 
-# 4) Ghim làm hôm nay, dời hạn, hoặc đánh dấu xong
-Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($created.id)/focus" `
+# 4) Ghim làm hôm nay, dời hạn, hoặc đánh dấu xong (POST /v1/todos trả về { todo, undo })
+Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($created.todo.id)/focus" `
     -Headers $headers -ContentType "application/json" -Body '{}'
-Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($created.id)/defer" `
+Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($created.todo.id)/defer" `
     -Headers $headers -ContentType "application/json" -Body '{"due_date":"2027-01-10"}'
-Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($created.id)/done" `
+Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($created.todo.id)/done" `
     -Headers $headers
 ```
 
@@ -203,8 +203,9 @@ todo = call("POST", "/todos", {
     "due_date": "2027-01-09",
     "source_agent": "python-agent",
 })
-call("PATCH", f"/todos/{todo['id']}", {"notes": "Đã giao bổ sung log kiểm thử"})
-call("POST", f"/todos/{todo['id']}/focus", {})
+todo_id = todo["todo"]["id"]
+call("PATCH", f"/todos/{todo_id}", {"notes": "Đã giao bổ sung log kiểm thử"})
+call("POST", f"/todos/{todo_id}/focus", {})
 ```
 
 ---
@@ -327,7 +328,7 @@ TaskDock embeds a pure-Rust HTTP/1.1 API on `127.0.0.1` so local AI agents, AI-m
 | `POST /v1/todos` | Bearer | Create a todo with Undo + live UI refresh (`title`, `cluster`, `priority`, `due_date`, `focus_date`, `notes`, `source_agent`). |
 | `PATCH /v1/todos/:id` | Bearer | Partial update (`title`, `notes`, `priority`, `due_date`, `focus_date`, `status`, `source_agent`) with Undo. |
 | `POST /v1/todos/:id/done` | Bearer | Mark todo complete with Undo. |
-| `POST /v1/todos/:id/focus` | Bearer | Pin to today (`{}`), pin to `{ "date": "YYYY-MM-DD" }`, or clear (`{ "date": null }` / `{ "clear": true }`). |
+| `POST /v1/todos/:id/focus` | Bearer | Pin to today (`{}`), pin to `{ "date": "YYYY-MM-DD" }`, or clear (`{ "date": null }` / `{ "focus_date": null }`). |
 | `POST /v1/todos/:id/defer` | Bearer | Reschedule `due_date` (`{ "due_date": "YYYY-MM-DD" }`) with Undo. |
 | `POST /v1/ai/intake` | Bearer | Run Local AI extraction and return draft `IntakeResult` proposals **without saving**. |
 | `POST /v1/sync` | Bearer | Trigger fail-closed Private Hub Git sync and return `SyncReport`. |
@@ -352,11 +353,11 @@ $newTodo = @{
 $todo = Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos" `
     -Headers $headers -ContentType "application/json" -Body $newTodo
 
-Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($todo.id)/focus" `
+Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($todo.todo.id)/focus" `
     -Headers $headers -ContentType "application/json" -Body '{}'
-Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($todo.id)/defer" `
+Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($todo.todo.id)/defer" `
     -Headers $headers -ContentType "application/json" -Body '{"due_date":"2027-01-10"}'
-Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($todo.id)/done" `
+Invoke-RestMethod -Method Post -Uri "$($api.base_url)/todos/$($todo.todo.id)/done" `
     -Headers $headers
 ```
 
@@ -407,8 +408,9 @@ created = call("POST", "/todos", {
     "due_date": "2027-01-09",
     "source_agent": "python-master",
 })
-call("PATCH", f"/todos/{created['id']}", {"notes": "Linked to release checklist"})
-call("POST", f"/todos/{created['id']}/focus", {})
+created_id = created["todo"]["id"]
+call("PATCH", f"/todos/{created_id}", {"notes": "Linked to release checklist"})
+call("POST", f"/todos/{created_id}/focus", {})
 ```
 
 ---
