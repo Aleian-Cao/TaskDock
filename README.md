@@ -2,6 +2,12 @@
 
 A lightweight Windows 11 taskbar-pinned work queue, **privacy-first Local AI task assistant**, **agent-callable localhost task hub**, and **Zero-LLM** recurring automation runner built with **Tauri v2 (pure Rust)** + **React 18 / Tailwind CSS 3**.
 
+## System UI Overview
+
+![TaskDock v0.4.1 — Full System UI Overview](docs/images/ui-overview.png)
+
+*All 9 surfaces captured from `v0.4.1` (generic demo data): Taskbar Pill (`360×44`), Quick Popover (`Ctrl+Alt+T`, 1-click Skip `×`), Work Queue (Focus Today, inline Edit, Notes Preview), Zero-LLM Recurring Schedules, Activity Log filters, Smart Task Intake G2 Preview Table, 2-Pane Settings with Native Rust MCP snippet, INS Mode (Vietnamese `#062C80`), and Light Mode (English).*
+
 ## What's New in v0.4.1
 
 - **1-Click Skip / Won't-Do (`×`) + MCP Zombie-Task Guard:** Adds a compact `×` button directly beneath each Popover checkbox (non-destructive `archived` with Undo Toast), a **Skipped** filter tab with 1-click reopen in Tasks, a `Skipped / Won't Do` section in `TODO_LIVE.md`, and automatic MCP protection (`taskdock_today` surfaces `skipped_by_owner`, `taskdock_upsert` returns `action: "skipped_by_owner"` instead of recreating declined tasks, and `taskdock_weekly_review` includes `skipped_recent`).

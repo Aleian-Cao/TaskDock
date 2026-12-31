@@ -76,7 +76,8 @@
 
 ## 5. Active Documentation & Contracts
 
-- `README.md` — Public overview, v0.3.0 feature summary, build steps, and `taskdock-cli` usage.
+- `README.md` — Public overview, embedded System UI Overview (`docs/images/ui-overview.png`), v0.4.1 feature summary, build steps, and `taskdock-cli` usage.
+- `docs/images/ui-overview.png` — Single 9-surface `v0.4.1` UI review board (Pill, Popover, Work Queue, Recurring Schedules, Activity Log, Smart Intake G2 Preview, 2-Pane Settings + MCP, INS Mode VI, Light Mode EN; generic demo data).
 - `AGENTS.md` — Seat 1 (`AI-master`) rules, boundaries, and commit discipline for this repository.
 - `docs/LOCAL_AI_AND_AGENT_API.md` — Bilingual VI/EN reference for Smart Task Intake (Text + Vision), NDA/DPAPI privacy model, `ai-profile.json` / `TDAI1:...` team onboarding, Localhost Agent REST API (`127.0.0.1:47821/v1`) with PowerShell/cURL/Python examples, and upgraded `taskdock-cli`.
 - `docs/GITHUB_SYNC_GUIDE.md` — Bilingual VI/EN guide for multi-device GitHub Private Repo sync (`TD1:...`, 1-click Clone, `local-vars.json`, `allowed_hosts`, conflict recovery).
