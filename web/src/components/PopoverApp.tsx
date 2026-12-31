@@ -161,6 +161,12 @@ export function PopoverApp() {
     refresh();
   };
 
+  const handleSkip = async (todoId: string) => {
+    const entry = await setTodoStatus(todoId, 'archived');
+    if (entry) setUndo(entry);
+    refresh();
+  };
+
   const handleMoveTomorrow = async (todoId: string) => {
     if (!snap) return;
     const entry = await deferTodo(todoId, addDaysToIsoDate(snap.todayVn, 1));
@@ -502,12 +508,25 @@ export function PopoverApp() {
                     key={item.id}
                     className="group flex items-start gap-2 px-3 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
                   >
-                    <button
-                      type="button"
-                      onClick={() => void handleComplete(item.id)}
-                      aria-label={`${t.todos.markDone}: ${item.title}`}
-                      className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
-                    />
+                    <div className="mt-0.5 flex shrink-0 flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleComplete(item.id)}
+                        aria-label={`${t.todos.markDone}: ${item.title}`}
+                        title={t.todos.markDone}
+                        className="flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                      />
+                      <button
+                        type="button"
+                        data-popover-skip="true"
+                        onClick={() => void handleSkip(item.id)}
+                        aria-label={`${t.todos.skipTask}: ${item.title}`}
+                        title={t.todos.skipTaskTooltip}
+                        className="td-muted flex h-3.5 w-3.5 items-center justify-center rounded-sm hover:bg-red-500/15 hover:text-red-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400 dark:hover:text-red-400"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-2 text-[12px] font-medium leading-snug">
                         {item.title}
@@ -575,12 +594,25 @@ export function PopoverApp() {
                     key={item.id}
                     className="group flex items-start gap-2 border-l-2 border-l-blue-500 px-3 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
                   >
-                    <button
-                      type="button"
-                      onClick={() => void handleComplete(item.id)}
-                      aria-label={`${t.todos.markDone}: ${item.title}`}
-                      className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
-                    />
+                    <div className="mt-0.5 flex shrink-0 flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleComplete(item.id)}
+                        aria-label={`${t.todos.markDone}: ${item.title}`}
+                        title={t.todos.markDone}
+                        className="flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                      />
+                      <button
+                        type="button"
+                        data-popover-skip="true"
+                        onClick={() => void handleSkip(item.id)}
+                        aria-label={`${t.todos.skipTask}: ${item.title}`}
+                        title={t.todos.skipTaskTooltip}
+                        className="td-muted flex h-3.5 w-3.5 items-center justify-center rounded-sm hover:bg-red-500/15 hover:text-red-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400 dark:hover:text-red-400"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-2 text-[12px] font-medium leading-snug">
                         {item.title}
@@ -658,12 +690,25 @@ export function PopoverApp() {
                     key={item.id}
                     className="group flex items-start gap-2 px-3 py-2 hover:bg-black/[0.025] dark:hover:bg-white/[0.03]"
                   >
-                    <button
-                      type="button"
-                      onClick={() => void handleComplete(item.id)}
-                      aria-label={`${t.todos.markDone}: ${item.title}`}
-                      className="mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
-                    />
+                    <div className="mt-0.5 flex shrink-0 flex-col items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => void handleComplete(item.id)}
+                        aria-label={`${t.todos.markDone}: ${item.title}`}
+                        title={t.todos.markDone}
+                        className="flex h-3.5 w-3.5 items-center justify-center rounded-sm border border-[#8b94a3] hover:border-emerald-500 hover:bg-emerald-500/10 focus:outline-none focus-visible:ring-1 focus-visible:ring-slate-400"
+                      />
+                      <button
+                        type="button"
+                        data-popover-skip="true"
+                        onClick={() => void handleSkip(item.id)}
+                        aria-label={`${t.todos.skipTask}: ${item.title}`}
+                        title={t.todos.skipTaskTooltip}
+                        className="td-muted flex h-3.5 w-3.5 items-center justify-center rounded-sm hover:bg-red-500/15 hover:text-red-600 focus:outline-none focus-visible:ring-1 focus-visible:ring-red-400 dark:hover:text-red-400"
+                      >
+                        <X className="h-3 w-3" aria-hidden="true" />
+                      </button>
+                    </div>
                     <div className="min-w-0 flex-1">
                       <div className="line-clamp-2 text-[12px] font-medium leading-snug">
                         {item.title}

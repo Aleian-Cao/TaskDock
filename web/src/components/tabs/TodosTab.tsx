@@ -1,5 +1,4 @@
 import {
-  Archive,
   Check,
   FolderPlus,
   ListPlus,
@@ -7,6 +6,7 @@ import {
   RotateCcw,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useState } from 'react';
 import type { TranslationDict } from '../../i18n/vi';
@@ -38,7 +38,7 @@ interface TodosTabProps {
   onOpenIntake: () => void;
 }
 
-type StatusFilter = 'open' | 'today_focus' | 'soon_7d' | 'overdue' | 'done' | 'all';
+type StatusFilter = 'open' | 'today_focus' | 'soon_7d' | 'overdue' | 'done' | 'skipped' | 'all';
 
 // UX: Dense single-line cluster rows (zero card-ception) with Focus Today + 7-day lookahead chips.
 export function TodosTab({
@@ -113,10 +113,12 @@ export function TodosTab({
 
   const q = query.trim().toLowerCase();
   const filterTodo = (item: TodoItem) => {
-    if (item.deleted_at_utc || item.status === 'archived') return false;
+    if (item.deleted_at_utc) return false;
     if (q && !item.title.toLowerCase().includes(q) && !item.notes.toLowerCase().includes(q)) {
       return false;
     }
+    if (filter === 'skipped') return item.status === 'archived';
+    if (item.status === 'archived') return false;
     if (filter === 'open') return item.status === 'open';
     if (filter === 'today_focus') {
       return (
@@ -142,6 +144,7 @@ export function TodosTab({
 
   const filteredTodos = snap.todos.filter(filterTodo);
   const doneCount = snap.todos.filter((i) => !i.deleted_at_utc && i.status === 'done').length;
+  const skippedCount = snap.todos.filter((i) => !i.deleted_at_utc && i.status === 'archived').length;
 
   const handleToggleFocus = (item: TodoItem, isPinned: boolean) => {
     void setTodoFocus(item.id, isPinned ? null : snap.todayVn).then((u) => {
@@ -162,6 +165,7 @@ export function TodosTab({
               ['soon_7d', t.todos.filterSoon7d, snap.counts.due_soon_7d],
               ['overdue', t.todos.filterOverdue, snap.counts.overdue],
               ['done', t.todos.filterDone, doneCount],
+              ['skipped', t.todos.filterSkipped, skippedCount],
               ['all', t.todos.filterAll, snap.counts.total_open + doneCount],
             ] as const
           ).map(([k, lbl, cnt]) => {
@@ -434,20 +438,23 @@ export function TodosTab({
                             onClick={() =>
                               void setTodoStatus(
                                 item.id,
-                                item.status === 'done' ? 'open' : 'done'
+                                item.status === 'open' ? 'done' : 'open'
                               ).then((undo) => {
                                 onUndoCreated(undo);
                                 onRefresh();
                               })
                             }
-                            aria-label={item.status === 'done' ? t.todos.reopen : t.todos.markDone}
+                            aria-label={item.status === 'open' ? t.todos.markDone : t.todos.reopen}
                             className={`flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-sm border transition-colors ${
                               item.status === 'done'
                                 ? 'border-emerald-600 bg-emerald-600 text-white'
-                                : 'border-[#8b94a3] hover:border-emerald-500'
+                                : item.status === 'archived'
+                                  ? 'border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400'
+                                  : 'border-[#8b94a3] hover:border-emerald-500'
                             }`}
                           >
                             {item.status === 'done' && <Check className="h-2.5 w-2.5" aria-hidden="true" />}
+                            {item.status === 'archived' && <X className="h-2.5 w-2.5" aria-hidden="true" />}
                           </button>
 
                           <button
@@ -457,7 +464,7 @@ export function TodosTab({
                           >
                             <span
                               className={`truncate text-[12.5px] ${
-                                item.status === 'done'
+                                item.status === 'done' || item.status === 'archived'
                                   ? 'td-muted line-through'
                                   : 'font-medium'
                               }`}
@@ -548,20 +555,24 @@ export function TodosTab({
                                 onClick={() =>
                                   void setTodoStatus(
                                     item.id,
-                                    item.status === 'done' ? 'open' : 'archived'
+                                    item.status === 'open' ? 'archived' : 'open'
                                   ).then((u) => {
                                     onUndoCreated(u);
                                     onRefresh();
                                   })
                                 }
-                                aria-label={item.status === 'done' ? t.todos.reopen : t.todos.archive}
-                                title={item.status === 'done' ? t.todos.reopen : t.todos.archive}
-                                className="td-muted rounded p-1 hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10"
+                                aria-label={item.status === 'open' ? t.todos.skipTask : t.todos.reopen}
+                                title={item.status === 'open' ? t.todos.skipTaskTooltip : t.todos.reopen}
+                                className={`td-muted rounded p-1 ${
+                                  item.status === 'open'
+                                    ? 'hover:bg-red-500/15 hover:text-red-600 dark:hover:text-red-400'
+                                    : 'hover:bg-black/10 hover:text-inherit dark:hover:bg-white/10'
+                                }`}
                               >
-                                {item.status === 'done' ? (
-                                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                {item.status === 'open' ? (
+                                  <X className="h-3 w-3" aria-hidden="true" />
                                 ) : (
-                                  <Archive className="h-3 w-3" aria-hidden="true" />
+                                  <RotateCcw className="h-3 w-3" aria-hidden="true" />
                                 )}
                               </button>
                               <button
@@ -613,7 +624,7 @@ export function TodosTab({
                                 onClick={() =>
                                   void setTodoStatus(
                                     item.id,
-                                    item.status === 'done' ? 'open' : 'archived'
+                                    item.status === 'open' ? 'archived' : 'open'
                                   ).then((u) => {
                                     onUndoCreated(u);
                                     onRefresh();
@@ -621,7 +632,7 @@ export function TodosTab({
                                 }
                                 className="td-border rounded border px-2 py-0.5 text-[11px]"
                               >
-                                {item.status === 'done' ? t.todos.reopen : t.todos.archive}
+                                {item.status === 'open' ? t.todos.skipTask : t.todos.reopen}
                               </button>
                               <button
                                 type="button"

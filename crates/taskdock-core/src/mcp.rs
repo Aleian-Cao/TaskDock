@@ -612,6 +612,23 @@ fn tool_today(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
                 })
                 .collect();
 
+            let archived_todos: Vec<Value> = client
+                .list_todos("archived", cluster)
+                .ok()
+                .and_then(|r| r.get("todos").and_then(Value::as_array).cloned())
+                .unwrap_or_default();
+            let skipped_by_owner: Vec<Value> = archived_todos
+                .iter()
+                .map(|t| {
+                    json!({
+                        "id": t.get("id").cloned().unwrap_or(Value::Null),
+                        "title": t.get("title").cloned().unwrap_or(Value::Null),
+                        "updated_at_utc": t.get("updated_at_utc").cloned().unwrap_or(Value::Null),
+                        "cluster_id": t.get("cluster_id").cloned().unwrap_or(Value::Null),
+                    })
+                })
+                .collect();
+
             json!({
                 "status": "OK",
                 "mode": "local_api",
@@ -621,10 +638,12 @@ fn tool_today(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
                     "open": projected.len(),
                     "urgent": urgent,
                     "focused": focused,
+                    "skipped": skipped_by_owner.len(),
                     "global_open": global_open,
                     "global_overdue": global_overdue,
                 },
                 "todos": projected,
+                "skipped_by_owner": skipped_by_owner,
             })
         }
         (Err(ApiError::Http(err)), _) | (_, Err(ApiError::Http(err))) => {
@@ -642,15 +661,20 @@ fn tool_today(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
             let today_vn = vn_today_str(now);
             let global_counts = db.compute_counts(now).ok();
             let clusters = db.list_clusters(false).unwrap_or_default();
-            let mut todos: Vec<TodoItem> = db
-                .list_todos(false)
-                .unwrap_or_default()
-                .into_iter()
+            let all_non_deleted = db.list_todos(false).unwrap_or_default();
+            let mut todos: Vec<TodoItem> = all_non_deleted
+                .iter()
                 .filter(|t| t.status == TodoStatus::Open && t.deleted_at_utc.is_none())
+                .cloned()
+                .collect();
+            let mut skipped: Vec<TodoItem> = all_non_deleted
+                .into_iter()
+                .filter(|t| t.status == TodoStatus::Archived && t.deleted_at_utc.is_none())
                 .collect();
             if let Some(cf) = cluster {
                 let ids = filter_cluster_ids(&clusters, cf);
                 todos.retain(|t| ids.contains(&t.cluster_id) || t.cluster_id.eq_ignore_ascii_case(cf));
+                skipped.retain(|t| ids.contains(&t.cluster_id) || t.cluster_id.eq_ignore_ascii_case(cf));
             }
             let urgent = todos
                 .iter()
@@ -681,6 +705,17 @@ fn tool_today(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
                     })
                 })
                 .collect();
+            let skipped_by_owner: Vec<Value> = skipped
+                .iter()
+                .map(|t| {
+                    json!({
+                        "id": t.id,
+                        "title": t.title,
+                        "updated_at_utc": t.updated_at_utc,
+                        "cluster_id": t.cluster_id,
+                    })
+                })
+                .collect();
             json!({
                 "status": "OK",
                 "mode": "fallback_cli",
@@ -690,10 +725,12 @@ fn tool_today(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
                     "open": projected.len(),
                     "urgent": urgent,
                     "focused": focused,
+                    "skipped": skipped_by_owner.len(),
                     "global_open": global_counts.as_ref().map(|c| c.total_open),
                     "global_overdue": global_counts.as_ref().map(|c| c.overdue),
                 },
                 "todos": projected,
+                "skipped_by_owner": skipped_by_owner,
             })
         }
     }
@@ -814,6 +851,31 @@ fn tool_upsert(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
                     }
                 }
             } else {
+                // Respect Owner's explicit "Skip / Won't Do (X)" decision: never recreate an archived task as a zombie.
+                if let Ok(arch_res) = client.list_todos("archived", Some(cluster)) {
+                    let archived = arch_res
+                        .get("todos")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    if let Some(skipped_hit) = archived.iter().find(|t| {
+                        t.get("title")
+                            .and_then(Value::as_str)
+                            .map(norm_title)
+                            .is_some_and(|nt| nt == target_norm)
+                    }) {
+                        return json!({
+                            "status": "OK",
+                            "mode": "local_api",
+                            "action": "skipped_by_owner",
+                            "id": skipped_hit.get("id").cloned().unwrap_or(Value::Null),
+                            "cluster": cluster,
+                            "title": skipped_hit.get("title").and_then(Value::as_str).unwrap_or(title),
+                            "reason": "Owner marked this task as skipped/won't do; not recreating.",
+                            "synced": false,
+                        });
+                    }
+                }
                 let mut create = Map::new();
                 create.insert("title".into(), json!(title));
                 create.insert("cluster".into(), json!(cluster));
@@ -944,6 +1006,29 @@ fn tool_upsert(cfg: &McpConfig, args: &Map<String, Value>) -> Value {
                 );
                 ("updated", item.id, item.title)
             } else {
+                if let Some(skipped_hit) = db
+                    .list_todos(false)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .find(|t| {
+                        t.status == TodoStatus::Archived
+                            && t.deleted_at_utc.is_none()
+                            && (cid_matches.contains(&t.cluster_id)
+                                || t.cluster_id.eq_ignore_ascii_case(cluster))
+                            && norm_title(&t.title) == target_norm
+                    })
+                {
+                    return json!({
+                        "status": "OK",
+                        "mode": "fallback_cli",
+                        "action": "skipped_by_owner",
+                        "id": skipped_hit.id,
+                        "cluster": cluster,
+                        "title": skipped_hit.title,
+                        "reason": "Owner marked this task as skipped/won't do; not recreating.",
+                        "synced": false,
+                    });
+                }
                 let cluster_id = match resolve_or_create_cluster_db(&db, cluster, &host) {
                     Ok(id) => id,
                     Err(e) => return json!({ "status": "ERROR", "error": e }),
@@ -1223,11 +1308,17 @@ fn format_weekly_markdown(
     cluster_filter: &str,
     done_recent: &[Value],
     open_by_cluster: &BTreeMap<String, Vec<Value>>,
+    skipped_recent: &[Value],
 ) -> String {
     let open_count: usize = open_by_cluster.values().map(Vec::len).sum();
     let mut lines = vec![
         format!("## TaskDock Weekly Review ({window_days} ngày tính đến {today_vn} · cụm: {cluster_filter})"),
-        format!("- **Hoàn thành trong kỳ:** {} · **Đang mở:** {open_count}", done_recent.len()),
+        format!(
+            "- **Hoàn thành trong kỳ:** {} · **Đang mở:** {} · **Bỏ qua (không làm):** {}",
+            done_recent.len(),
+            open_count,
+            skipped_recent.len()
+        ),
         String::new(),
         "### 1. Đã hoàn thành trong kỳ".to_string(),
     ];
@@ -1304,6 +1395,22 @@ fn format_weekly_markdown(
             }
         }
     }
+    if !skipped_recent.is_empty() {
+        lines.push(String::new());
+        lines.push("### 3. Đã bỏ qua / Không làm (Owner bấm X)".to_string());
+        for item in skipped_recent {
+            let c = item.get("cluster").and_then(Value::as_str).unwrap_or("");
+            let t = item.get("title").and_then(Value::as_str).unwrap_or("");
+            let upd: String = item
+                .get("updated_at_utc")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .chars()
+                .take(10)
+                .collect();
+            lines.push(format!("- **[{c}]** {t} — Bỏ qua ({upd})"));
+        }
+    }
     lines.join("\n")
 }
 
@@ -1318,6 +1425,7 @@ fn build_weekly_review_payload(
 ) -> Value {
     let cutoff = Utc::now() - ChronoDuration::days(window_days);
     let mut done_recent: Vec<Value> = Vec::new();
+    let mut skipped_recent: Vec<Value> = Vec::new();
     let mut open_by_cluster: BTreeMap<String, Vec<Value>> = BTreeMap::new();
 
     for t in todos {
@@ -1347,12 +1455,19 @@ fn build_weekly_review_payload(
             "due_date": t.get("due_date").cloned().unwrap_or(Value::Null),
             "focus_date": t.get("focus_date").cloned().unwrap_or(Value::Null),
             "completed_at_utc": t.get("completed_at_utc").cloned().unwrap_or(Value::Null),
+            "updated_at_utc": t.get("updated_at_utc").cloned().unwrap_or(Value::Null),
             "via": via,
         });
         if status == "done" {
             if let Some(comp_dt) = parse_iso_utc(t.get("completed_at_utc").and_then(Value::as_str)) {
                 if comp_dt >= cutoff {
                     done_recent.push(row);
+                }
+            }
+        } else if status == "archived" {
+            if let Some(upd_dt) = parse_iso_utc(t.get("updated_at_utc").and_then(Value::as_str)) {
+                if upd_dt >= cutoff {
+                    skipped_recent.push(row);
                 }
             }
         } else if status == "open" {
@@ -1369,6 +1484,7 @@ fn build_weekly_review_payload(
     out.insert("cluster_filter".into(), json!(cluster_filter));
     out.insert("done_recent_count".into(), json!(done_recent.len()));
     out.insert("open_count".into(), json!(open_count));
+    out.insert("skipped_recent_count".into(), json!(skipped_recent.len()));
     if include_markdown {
         let md = format_weekly_markdown(
             out["today_vn"].as_str().unwrap_or(""),
@@ -1376,10 +1492,12 @@ fn build_weekly_review_payload(
             cluster_filter,
             &done_recent,
             &open_by_cluster,
+            &skipped_recent,
         );
         out.insert("markdown".into(), json!(md));
     }
     out.insert("done_recent".into(), Value::Array(done_recent));
+    out.insert("skipped_recent".into(), Value::Array(skipped_recent));
     let mut grouped = Map::new();
     for (k, v) in open_by_cluster {
         grouped.insert(k, Value::Array(v));
@@ -2312,5 +2430,77 @@ mod tests {
         assert_eq!(r3["error"]["code"], -32700);
         assert_eq!(r4["id"], 3);
         assert_eq!(r4["error"]["code"], -32601);
+    }
+
+    #[test]
+    fn mcp_owner_skipped_archived_surfaced_and_prevents_zombie_recreate() {
+        let (_dir, handle, disc_file, db_file) = start_test_api();
+        let cfg = McpConfig {
+            discovery_path: disc_file,
+            locked_cluster: None,
+            allow_fallback: false,
+            db_override: None,
+            data_dir_override: None,
+            fallback_cli_label: None,
+        };
+
+        // Create a task via MCP, then Owner clicks X (archives it via DB/UI)
+        let created = call_tool(
+            &cfg,
+            "taskdock_upsert",
+            json!({
+                "cluster": "alpha",
+                "title": "Low value busywork task",
+                "source_agent": "master-alpha"
+            }),
+        );
+        let id = created["id"].as_str().unwrap().to_string();
+
+        {
+            let db = Database::open(&db_file).unwrap();
+            let (archived, undo) = db
+                .set_todo_status_with_undo(&id, TodoStatus::Archived, "owner-pc")
+                .unwrap();
+            assert_eq!(archived.status, TodoStatus::Archived);
+            assert!(undo.label_vi.contains("bỏ qua"));
+        }
+
+        // 1. taskdock_today surfaces skipped_by_owner so AI-master sees Owner pressed X
+        let today = call_tool(&cfg, "taskdock_today", json!({ "cluster": "alpha" }));
+        assert_eq!(today["counts"]["open"], 0);
+        assert_eq!(today["counts"]["skipped"], 1);
+        assert_eq!(today["skipped_by_owner"][0]["id"], id);
+
+        // 2. taskdock_upsert refuses to recreate zombie task when Owner already skipped it
+        let retry = call_tool(
+            &cfg,
+            "taskdock_upsert",
+            json!({
+                "cluster": "alpha",
+                "title": "  low value BUSYWORK task ",
+                "source_agent": "master-alpha"
+            }),
+        );
+        assert_eq!(retry["status"], "OK");
+        assert_eq!(retry["action"], "skipped_by_owner");
+        assert_eq!(retry["id"], id);
+
+        // Confirm open count stayed 0 (no zombie duplicate created)
+        let today2 = call_tool(&cfg, "taskdock_today", json!({ "cluster": "alpha" }));
+        assert_eq!(today2["counts"]["open"], 0);
+
+        // 3. taskdock_weekly_review includes skipped_recent + Markdown Section 3
+        let weekly = call_tool(
+            &cfg,
+            "taskdock_weekly_review",
+            json!({ "days": 7, "cluster": "alpha", "include_markdown": true }),
+        );
+        assert_eq!(weekly["skipped_recent_count"], 1);
+        assert!(weekly["markdown"]
+            .as_str()
+            .unwrap()
+            .contains("Low value busywork task"));
+
+        handle.stop();
     }
 }

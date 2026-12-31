@@ -295,6 +295,37 @@ export async function saveTodo(input: {
 }
 
 export async function setTodoStatus(todoId: string, status: 'open' | 'done' | 'archived'): Promise<UndoEntry> {
+  if (!isTauriRuntime()) {
+    const target = DEMO_SNAPSHOT.todos.find((item) => item.id === todoId);
+    const prevJson = target ? JSON.stringify(target) : '{}';
+    if (target) {
+      target.status = status;
+      if (status === 'archived') target.focus_date = null;
+      target.completed_at_utc = status === 'done' ? new Date().toISOString() : null;
+      target.updated_at_utc = new Date().toISOString();
+    }
+    const title = target?.title ?? todoId;
+    return {
+      id: `preview-undo-${Date.now()}`,
+      entity_type: 'todo',
+      entity_id: todoId,
+      action: 'status',
+      prev_json: prevJson,
+      label_vi:
+        status === 'archived'
+          ? `Đã bỏ qua (không làm): ${title}`
+          : status === 'done'
+            ? `Đã hoàn thành: ${title}`
+            : `Đã mở lại: ${title}`,
+      label_en:
+        status === 'archived'
+          ? `Skipped (won't do): ${title}`
+          : status === 'done'
+            ? `Completed: ${title}`
+            : `Reopened: ${title}`,
+      created_at_utc: new Date().toISOString(),
+    };
+  }
   return invoke<UndoEntry>('set_todo_status', { todoId, status });
 }
 

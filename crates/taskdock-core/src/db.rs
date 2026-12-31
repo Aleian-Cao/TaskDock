@@ -474,6 +474,9 @@ impl Database {
         } else {
             None
         };
+        if new_status == TodoStatus::Archived {
+            item.focus_date = None;
+        }
         item.updated_at_utc = now;
         item.updated_by_host = host.to_string();
         self.upsert_todo(&item)?;
@@ -488,8 +491,8 @@ impl Database {
                 format!("Reopened: {}", item.title),
             ),
             TodoStatus::Archived => (
-                format!("Đã lưu trữ: {}", item.title),
-                format!("Archived: {}", item.title),
+                format!("Đã bỏ qua (không làm): {}", item.title),
+                format!("Skipped (won't do): {}", item.title),
             ),
         };
         let undo = self.record_undo("todo", &item.id, "status", &prev_json, &label_vi, &label_en)?;

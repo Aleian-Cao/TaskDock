@@ -343,6 +343,24 @@ pub fn render_todo_markdown(db: &Database) -> Result<String, String> {
         md.push('\n');
     }
 
+    let mut skipped: Vec<_> = todos
+        .iter()
+        .filter(|t| t.status == TodoStatus::Archived)
+        .collect();
+    if !skipped.is_empty() {
+        skipped.sort_by(|a, b| b.updated_at_utc.cmp(&a.updated_at_utc));
+        md.push_str("## Skipped / Won't Do (Owner)\n\n");
+        for t in skipped {
+            let cname = clusters
+                .iter()
+                .find(|c| c.id == t.cluster_id)
+                .map(|c| c.slug.as_str())
+                .unwrap_or(t.cluster_id.as_str());
+            md.push_str(&format!("- [-] `[{}]` {}\n", cname, t.title));
+        }
+        md.push('\n');
+    }
+
     Ok(md)
 }
 
