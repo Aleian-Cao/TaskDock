@@ -59,10 +59,11 @@
    tối giản chưa có WebView2, hãy cài miễn phí "Microsoft Edge WebView2
    Evergreen Runtime" từ trang chính thức của Microsoft.
 
-6. Phím tắt, Local Agent API & CLI
+6. Phím tắt, Local Agent API, MCP Server thuần Rust & CLI
    - Ctrl+Alt+T      : Mở / đóng nhanh Popover từ bất kỳ ứng dụng nào.
    - Local Agent API : %LOCALAPPDATA%\TaskDock\local-api.json (127.0.0.1, Bearer).
-   - taskdock-cli.exe list --json | add | focus | unfocus | defer | done | intake | api-info | sync
+   - MCP Server      : taskdock-cli.exe mcp (stdio JSON-RPC 2.0, 6 tool an toàn, không cần Python).
+   - taskdock-cli.exe list --json | add | focus | unfocus | defer | done | intake | api-info | mcp | sync
 
 
 ----------------------------------------------------------------------
@@ -122,7 +123,8 @@
    Windows 10 images without WebView2, install the free Microsoft Edge
    WebView2 Evergreen Runtime from Microsoft.
 
-6. Shortcuts, Local Agent API & CLI
+6. Shortcuts, Local Agent API, Pure-Rust MCP Server & CLI
    - Ctrl+Alt+T      : Toggle Quick Popover from anywhere.
    - Local Agent API : %LOCALAPPDATA%\TaskDock\local-api.json (127.0.0.1, Bearer).
-   - taskdock-cli.exe list --json | add | focus | unfocus | defer | done | intake | api-info | sync
+   - MCP Server      : taskdock-cli.exe mcp (stdio JSON-RPC 2.0, 6 safe tools, zero Python required).
+   - taskdock-cli.exe list --json | add | focus | unfocus | defer | done | intake | api-info | mcp | sync

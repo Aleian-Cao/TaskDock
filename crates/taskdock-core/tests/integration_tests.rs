@@ -724,7 +724,7 @@ fn local_api_security_crud_focus_defer_undo_and_token_rotation() {
     assert_eq!(disc.port, handle.port());
     assert_eq!(disc.base_url, base);
     assert_eq!(disc.pid, std::process::id());
-    assert_eq!(disc.version, "0.3.0");
+    assert_eq!(disc.version, env!("CARGO_PKG_VERSION"));
     assert!(is_valid_token_format(&disc.token));
     let initial_token = disc.token.clone();
 
@@ -743,7 +743,7 @@ fn local_api_security_crud_focus_defer_undo_and_token_rotation() {
     );
     let health_json: serde_json::Value = health_resp.json().unwrap();
     assert_eq!(health_json["ok"], true);
-    assert_eq!(health_json["version"], "0.3.0");
+    assert_eq!(health_json["version"], env!("CARGO_PKG_VERSION"));
     assert_eq!(health_json["app"], "TaskDock");
 
     // 2. GET /v1/summary without token & wrong token -> 401 Unauthorized.

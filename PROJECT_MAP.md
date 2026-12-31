@@ -2,7 +2,7 @@
 
 > **Purpose:** Single Source of Truth for the Owner and any new `AI-master` session resuming product development on **TaskDock** (`Public Hub`). Read this file first before touching code.
 >
-> **Last updated:** `2026-12-31` (`v0.4.0` MCP branch `feat/v0.4-mcp`)
+> **Last updated:** `2026-12-31` (`v0.4.0`)
 
 ---
 
@@ -10,9 +10,9 @@
 
 | Item | Verified State `[measured]` |
 |---|---|
-| **Overall status** | **`v0.3.0` shipped + `feat/v0.4-mcp` native Rust MCP stdio server (`taskdock-cli mcp`)** — Privacy-First Smart Task Intake (BYO Local/LAN OpenAI-compatible `/v1` + `Ctrl+V` Vision `<= 1280px` + G2 preview table), Anti-AI-UI high-density refactor, Windows DPAPI secret store, sidecar `ai-profile.json` / non-secret `TDAI1:...` team onboarding, Localhost Agent REST API (`127.0.0.1:47821/v1`), and pure-Rust 6-tool MCP stdio server (`taskdock-cli mcp`) |
-| **Product repo (Public Hub)** | `https://github.com/Aleian-Cao/TaskDock` · released `v0.3.0` · active development branch `feat/v0.4-mcp` |
-| **Release packaging** | `tools/build_release.ps1 -Version "0.3.0"` builds `TaskDock_0.3.0_x64-setup.exe` (per-user NSIS), `TaskDock-v0.3.0-win-x64-portable.zip` (Portable), and `SHA256SUMS.txt` |
+| **Overall status** | **`v0.4.0` Released** — Privacy-First Smart Task Intake (BYO Local/LAN OpenAI-compatible `/v1` + `Ctrl+V` Vision `<= 1280px` + G2 preview table), Anti-AI-UI high-density refactor, Windows DPAPI secret store, sidecar `ai-profile.json` / non-secret `TDAI1:...` team onboarding, Localhost Agent REST API (`127.0.0.1:47821/v1`), and pure-Rust 6-tool MCP stdio server (`taskdock-cli mcp`) |
+| **Product repo (Public Hub)** | `https://github.com/Aleian-Cao/TaskDock` · released `v0.4.0` on `main` |
+| **Release packaging** | `tools/build_release.ps1 -Version "0.4.0"` builds `TaskDock_0.4.0_x64-setup.exe` (per-user NSIS), `TaskDock-v0.4.0-win-x64-portable.zip` (Portable), and `SHA256SUMS.txt` |
 | **Verification baseline** | Rust unit + integration suites (`cargo test -p taskdock-core -p taskdock-cli`), frontend contracts (`web/scripts/check-contracts.mjs` VI↔EN parity + WCAG 2.2 AA + zero `@tauri-apps/*` leaks), seasonal calendar (`web/scripts/verify-seasonal.mjs` `9,131/9,131` days), and dual `.githooks/pre-commit` Public hygiene + Master Guard M23 |
 | **Seat boundary** | This repository is strictly **Seat 1 (Product Development Master)**. Personal todos, schedules, API keys (`ai-secret.dpapi`), and organization-specific endpoint kits live strictly outside this Public repository. |
 
@@ -62,13 +62,13 @@
 
 | Directory / File | Responsibility |
 |---|---|
-| `Cargo.toml` | Rust workspace root (`v0.3.0`) uniting core library, CLI, and Tauri desktop shell. |
+| `Cargo.toml` | Rust workspace root (`v0.4.0`) uniting core library, CLI, and Tauri desktop shell. |
 | `crates/taskdock-core/` (`src/models.rs`, `src/db.rs`, `src/mirror.rs`, `src/scheduler.rs`, `src/runner.rs`, `src/config.rs`, `src/dpapi.rs`, `src/ai_intake.rs`, `src/local_api.rs`, `src/mcp.rs`, `src/sync/git_sync.rs`, `src/sync/secret_scan.rs`, `tests/integration_tests.rs`) | SQLite WAL schema & migrations, strict counts, LF atomic mirrors, DST-safe Zero-LLM scheduler & runner, `TD1:...` & `TDAI1:...` non-secret codecs, sidecar `ai-profile.json` discovery, Win32 DPAPI secret store, OpenAI `/v1` Local AI client (LAN-first → WAN fallback, secret redactor, cloud blocklist), loopback Local Agent HTTP/1.1 API, pure-Rust MCP stdio JSON-RPC 2.0 server, fail-closed Git sync & clone, and full unit/integration tests. |
 | `crates/taskdock-cli/` (`src/main.rs`) | Headless CLI (`list`, `add`, `done`, `focus`, `unfocus`, `defer`, `intake`, `api-info`, `mcp`, `clusters`, `jobs`, `run`, `sync`) sharing `taskdock-core` directly over SQLite WAL and loopback Local Agent API. |
 | `src-tauri/` (`src/lib.rs`, `src/win32_dock.rs`, `src/toast.rs`, `tauri.conf.json`) | Windows 11 taskbar docking (`Shell_TrayWnd`), tray icon, global shortcut, 10-min background pull & 120s debounced push, embedded Local Agent API lifecycle with `< 50ms` UI refresh callback, and Tauri IPC commands. |
 | `web/` (`package.json`, `tailwind.config.js`, `src/types/api.ts`, `src/lib/host.ts`, `src/lib/theme.ts`, `src/lib/seasonal.ts`, `src/lib/format.ts`, `src/lib/imageResize.ts`, `src/components/PillApp.tsx`, `src/components/PopoverApp.tsx`, `src/components/MainApp.tsx`, `src/components/ui/SmartIntakeModal.tsx`, `src/components/tabs/TodosTab.tsx`, `src/components/tabs/JobsTab.tsx`, `src/components/tabs/AuditTab.tsx`, `src/components/tabs/SettingsTab.tsx`, `src/i18n/vi.ts`, `src/i18n/en.ts`) | React 18 + TypeScript + Tailwind 3 UI for all 3 windows + Smart Intake Modal (Text + client-side Canvas image resizer + G2 preview table), Settings panels for Local AI & Local Agent API, isolated Tauri IPC in `web/src/lib/host.ts`, full VI/EN dictionaries, theme tokens, and offline Vietnamese seasonal engine. |
 | `web/scripts/` (`check-contracts.mjs`, `verify-seasonal.mjs`) | Automated contract checks (VI/EN parity, WCAG 2.2 AA contrast, zero hardcoded UI labels, zero `@tauri-apps/*` leaks) and 25-year golden seasonal calendar verification. |
-| `tools/` (`build_release.ps1`, `installer.nsi`, `README_INSTALL.txt`) | Automated v0.3.0 release pipeline generating per-user NSIS setup, Portable ZIP, and `SHA256SUMS.txt`. |
+| `tools/` (`build_release.ps1`, `installer.nsi`, `README_INSTALL.txt`) | Automated v0.4.0 release pipeline generating per-user NSIS setup, Portable ZIP, and `SHA256SUMS.txt`. |
 | `.githooks/` (`pre-commit`, `pre_commit.py`, `master_guard_fallback.py`) | Dual fail-closed pre-commit gate: Public secret/local-term blocker + Master Guard M23 enforcer. |
 
 ---
@@ -85,12 +85,11 @@
 
 ---
 
-## 6. Open Backlog & Next Milestones (`v0.4.0` Candidates)
+## 6. Open Backlog & Next Milestones (`v0.5.0` Candidates)
 
 1. **In-app Release Update Checker (opt-in)** querying GitHub Releases API for newer `TaskDock` tags without auto-downloading executables silently.
 2. **Live multi-machine soak verification** across two Windows workstations using the `TD1:...` Join Code and 1-click Clone & Connect flow.
-3. **Native MCP stdio server (`taskdock-cli mcp`)** — implemented on `feat/v0.4-mcp`, pending Owner acceptance & `v0.4.0` release packaging.
-4. **Optional code-signing / Winget manifest** if distributing beyond internal teams.
+3. **Optional code-signing / Winget manifest** if distributing beyond internal teams.
 
 ---
 
