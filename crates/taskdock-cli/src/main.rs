@@ -11,6 +11,7 @@ use taskdock_core::config::{db_path, load_app_config, load_local_vars, local_api
 use taskdock_core::db::Database;
 use taskdock_core::dpapi::load_ai_api_key;
 use taskdock_core::local_api::{mask_token, read_discovery_file};
+use taskdock_core::mcp::{serve_stdio, McpConfig};
 use taskdock_core::mirror::export_all;
 use taskdock_core::models::{
     now_utc_iso, slugify, Cluster, IntakeInput, Priority, RunTrigger, TodoItem, TodoStatus,
@@ -96,6 +97,21 @@ enum Commands {
         show_token: bool,
         #[arg(long)]
         discovery_path: Option<PathBuf>,
+    },
+    /// Run a zero-dependency MCP (Model Context Protocol) JSON-RPC 2.0 stdio server
+    Mcp {
+        /// Override local-api.json discovery file path (env: TASKDOCK_DISCOVERY_FILE)
+        #[arg(long)]
+        discovery: Option<PathBuf>,
+        /// Lock write operations to a single project cluster slug (env: TASKDOCK_MCP_CLUSTER)
+        #[arg(long)]
+        cluster: Option<String>,
+        /// Optional JSON config file containing `taskdock_cluster` (env: TASKDOCK_MCP_CLUSTER_CONFIG)
+        #[arg(long)]
+        cluster_config: Option<PathBuf>,
+        /// Disable direct SQLite WAL fallback when TaskDock.exe is closed (strict HTTP-only)
+        #[arg(long)]
+        no_fallback_cli: bool,
     },
     /// List clusters
     Clusters,
@@ -313,7 +329,7 @@ fn format_api_info(path: &Path, show_token: bool, as_json: bool) -> Result<Strin
 fn main() {
     let cli = Cli::parse();
 
-    // `api-info` does not require opening SQLite.
+    // `api-info` and `mcp` do not eagerly open SQLite.
     if let Commands::ApiInfo {
         show_token,
         discovery_path,
@@ -334,6 +350,36 @@ fn main() {
         }
     }
 
+    if let Commands::Mcp {
+        discovery,
+        cluster,
+        cluster_config,
+        no_fallback_cli,
+    } = &cli.command
+    {
+        let cfg = match McpConfig::from_env_and_args(
+            discovery.clone(),
+            cluster.clone(),
+            cluster_config.clone(),
+            *no_fallback_cli,
+            cli.db.clone(),
+            cli.data_dir.clone(),
+        ) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!("ERROR: {e}");
+                std::process::exit(1);
+            }
+        };
+        let stdin = std::io::stdin();
+        let stdout = std::io::stdout();
+        if let Err(e) = serve_stdio(stdin.lock(), stdout.lock(), &cfg) {
+            eprintln!("ERROR: MCP stdio transport failed: {e}");
+            std::process::exit(1);
+        }
+        return;
+    }
+
     let (db_file, data_dir, role, host) = resolve_paths(&cli);
     let db = match Database::open(&db_file) {
         Ok(d) => d,
@@ -344,7 +390,7 @@ fn main() {
     };
 
     match &cli.command {
-        Commands::ApiInfo { .. } => unreachable!(),
+        Commands::ApiInfo { .. } | Commands::Mcp { .. } => unreachable!(),
         Commands::List { cluster, all } => {
             let clusters = db.list_clusters(false).unwrap_or_default();
             let mut todos = db.list_todos(false).unwrap_or_default();
@@ -827,6 +873,14 @@ mod tests {
         assert!(Cli::try_parse_from(["taskdock-cli", "defer", "abc", "2027-01-10"]).is_ok());
         assert!(Cli::try_parse_from(["taskdock-cli", "intake", "--text", "Fix report", "--hint", "urgent"]).is_ok());
         assert!(Cli::try_parse_from(["taskdock-cli", "api-info", "--show-token"]).is_ok());
+        assert!(Cli::try_parse_from([
+            "taskdock-cli",
+            "mcp",
+            "--cluster",
+            "project-alpha",
+            "--no-fallback-cli"
+        ])
+        .is_ok());
 
         let _ = fs::remove_dir_all(&dir);
     }

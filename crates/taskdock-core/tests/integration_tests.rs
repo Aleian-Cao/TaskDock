@@ -68,8 +68,11 @@ fn state_separated_counts_never_mix_upcoming_with_today_or_overdue() {
     };
     db.upsert_cluster(&cluster).unwrap();
 
-    // 2026-12-30 11:00 VN = 2026-12-30 04:00 UTC
-    let now_utc = Utc.with_ymd_and_hms(2026, 12, 30, 4, 0, 0).unwrap();
+    let now_utc = Utc::now();
+    let today_vn = taskdock_core::scheduler::vn_today_str(now_utc);
+    let yesterday_vn = taskdock_core::scheduler::vn_date_plus_days(now_utc, -1);
+    let tomorrow_vn = taskdock_core::scheduler::vn_date_plus_days(now_utc, 1);
+    let done_today_iso = now_utc.to_rfc3339();
 
     let mk = |id: &str, due: Option<&str>, status: TodoStatus, completed: Option<&str>| TodoItem {
         id: id.into(),
@@ -90,10 +93,10 @@ fn state_separated_counts_never_mix_upcoming_with_today_or_overdue() {
         deleted_at_utc: None,
     };
 
-    db.upsert_todo(&mk("t-overdue", Some("2026-12-29"), TodoStatus::Open, None)).unwrap();
-    db.upsert_todo(&mk("t-today", Some("2026-12-30"), TodoStatus::Open, None)).unwrap();
-    db.upsert_todo(&mk("t-tomorrow", Some("2026-12-31"), TodoStatus::Open, None)).unwrap();
-    db.upsert_todo(&mk("t-done-today", Some("2026-12-30"), TodoStatus::Done, Some("2026-12-30T02:00:00Z"))).unwrap();
+    db.upsert_todo(&mk("t-overdue", Some(&yesterday_vn), TodoStatus::Open, None)).unwrap();
+    db.upsert_todo(&mk("t-today", Some(&today_vn), TodoStatus::Open, None)).unwrap();
+    db.upsert_todo(&mk("t-tomorrow", Some(&tomorrow_vn), TodoStatus::Open, None)).unwrap();
+    db.upsert_todo(&mk("t-done-today", Some(&today_vn), TodoStatus::Done, Some(&done_today_iso))).unwrap();
 
     let c1 = db.compute_counts(now_utc).unwrap();
     assert_eq!(c1.overdue, 1);

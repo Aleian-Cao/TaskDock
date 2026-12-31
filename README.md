@@ -10,7 +10,7 @@ A lightweight Windows 11 taskbar-pinned work queue, **privacy-first Local AI tas
   - **Windows DPAPI Secret Store:** Personal API keys are encrypted per-user at `%LOCALAPPDATA%\TaskDock\ai-secret.dpapi` — never saved to `app-config.json` or synced to Git.
   - **Sidecar `ai-profile.json` & Non-Secret `TDAI1:...` Codes:** Distribute team endpoint config cleanly with zero embedded keys. Single-PC colleagues run completely locally on SQLite + Local AI with **no GitHub account required**.
 - **Localhost Agent & AI-Master REST JSON API (`127.0.0.1:47821/v1`):** Pure-Rust loopback-only API discovered via `%LOCALAPPDATA%\TaskDock\local-api.json` (constant-time Bearer token, **zero CORS**, **NO `DELETE`**, **NO shell `/run`**). External AI agents and scripts can query summaries/todos, create/update/complete/focus/defer tasks, invoke draft-only `/v1/ai/intake`, and trigger Private Hub sync with **live `< 50ms` Pill/Popover UI refresh** and full Undo attribution.
-- **Upgraded `taskdock-cli`:** Adds `focus`, `unfocus`, `defer`, `intake`, and `api-info` alongside `list`, `add`, `done`, `clusters`, `jobs`, `run`, and `sync`.
+- **Upgraded `taskdock-cli` + Native Rust MCP Server (`taskdock-cli mcp`):** Adds `mcp` (zero-Python JSON-RPC 2.0 stdio server exposing 6 safe tools over `127.0.0.1` with dedup, cluster boundary lock, and SQLite fallback) alongside `focus`, `unfocus`, `defer`, `intake`, `api-info`, `list`, `add`, `done`, `clusters`, `jobs`, `run`, and `sync`.
 
 ## Core Features
 
@@ -99,6 +99,7 @@ taskdock-cli defer "Review weekly checklist" 2027-01-12
 taskdock-cli done "Review weekly checklist"
 taskdock-cli intake --text "Prepare test summary by Friday" --json
 taskdock-cli api-info
+taskdock-cli mcp
 taskdock-cli sync --json
 ```
 

@@ -240,6 +240,46 @@ taskdock-cli clusters --json
 taskdock-cli jobs --json
 taskdock-cli run <job-slug>
 taskdock-cli sync --json
+
+# Khởi chạy MCP server thuần Rust (stdio JSON-RPC 2.0, không cần Python)
+taskdock-cli mcp
+taskdock-cli mcp --cluster my-project
+```
+
+---
+
+### 6. MCP Server thuần Rust qua stdio (`taskdock-cli mcp` — v0.4.0)
+
+`taskdock-cli.exe mcp` cung cấp máy chủ **Model Context Protocol (JSON-RPC 2.0 qua stdio)** viết hoàn toàn bằng Rust — đồng nghiệp và các trợ lý AI (Claude Code, Codex, Antigravity, v.v.) dùng trực tiếp không cần cài Python hay thư viện ngoài.
+
+#### Hợp đồng 6 tool tương thích chuẩn
+
+| Tool MCP | Tham số chính | Hành vi & Hàng rào an toàn |
+|---|---|---|
+| `taskdock_health` | *(không)* | Kiểm tra Local Agent API (`127.0.0.1`) hoặc chế độ SQLite dự phòng; **không bao giờ trả về hay ghi log Bearer token**. |
+| `taskdock_today` | `cluster?` | Đếm `open` / `urgent` / `focused` / `global_open` / `global_overdue` và liệt kê việc đang mở (lọc theo cụm nếu có). |
+| `taskdock_upsert` | `cluster`, `title`, `source_agent`, `priority?`, `due_date?`, `focus_today?`, `focus_date?`, `notes?`, `sync?` | **Chống trùng bắt buộc** (chuẩn hóa khoảng trắng & chữ hoa/thường trong cụm): đã có thì `PATCH`, chưa có thì `POST`, tự gắn `[via <source_agent>]` và Undo. |
+| `taskdock_done` | `cluster`, `source_agent`, `todo_id?`, `title?`, `sync?` | Đánh dấu hoàn thành kèm Undo; **chặn cứng thao tác xuyên cụm** (chỉ đóng việc đang mở thuộc đúng `cluster`). |
+| `taskdock_weekly_review` | `days=7`, `cluster?`, `include_markdown=true` | Tổng hợp việc đã hoàn thành trong `days` ngày qua và việc đang mở theo từng cụm, kèm khối Markdown sẵn sàng đối chiếu báo cáo tuần. |
+| `taskdock_sync` | *(không)* | Kích hoạt đồng bộ Git Private Hub fail-closed (`POST /v1/sync`). |
+
+#### Bảo mật & Tùy chọn khóa biên cụm
+- **Chỉ kết nối loopback `127.0.0.1` / `localhost`** (đọc động `%LOCALAPPDATA%\TaskDock\local-api.json` ở mỗi lời gọi, vượt proxy doanh nghiệp bằng `no_proxy`, tự nhận token mới khi xoay khóa mà không cần khởi động lại MCP).
+- **Không có tool `DELETE` và không có tool `/run` shell.**
+- **Fail-open khi `TaskDock.exe` tắt:** Tự động dùng SQLite WAL dự phòng (giữ nguyên chống trùng, khóa biên cụm và Undo), hoặc trả về JSON có cấu trúc `{"status": "OFFLINE", ...}` khi tắt dự phòng (`--no-fallback-cli`).
+- **Khóa biên cụm cấp máy chủ (tùy chọn):** Truyền `--cluster <slug>` (hoặc biến môi trường `TASKDOCK_MCP_CLUSTER`), hoặc `--cluster-config <path.json>` (`TASKDOCK_MCP_CLUSTER_CONFIG`) chứa `{"taskdock_cluster": "<slug>"}` để từ chối mọi thao tác ghi sang cụm khác.
+
+#### Ví dụ cấu hình MCP chuẩn (JSON)
+
+```json
+{
+  "mcpServers": {
+    "taskdock": {
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\TaskDock\\taskdock-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
 
 ---
@@ -445,4 +485,44 @@ taskdock-cli clusters --json
 taskdock-cli jobs --json
 taskdock-cli run <job-slug>
 taskdock-cli sync --json
+
+# Run the zero-dependency Rust MCP stdio server (JSON-RPC 2.0)
+taskdock-cli mcp
+taskdock-cli mcp --cluster my-project
+```
+
+---
+
+### 6. Pure-Rust MCP Stdio Server (`taskdock-cli mcp` — v0.4.0)
+
+`taskdock-cli.exe mcp` exposes a zero-Python **Model Context Protocol (JSON-RPC 2.0 over stdio)** server built directly into the shipped CLI binary for MCP-native AI clients (Claude Code, Codex, Antigravity, etc.).
+
+#### Standard 6-Tool Contract
+
+| MCP Tool | Key Parameters | Behavior & Safety Boundary |
+|---|---|---|
+| `taskdock_health` | *(none)* | Checks the loopback Local Agent API (`127.0.0.1`) and direct SQLite fallback availability; **never returns or logs the Bearer token**. |
+| `taskdock_today` | `cluster?` | Returns `open`, `urgent`, `focused`, `global_open`, `global_overdue` counts and open items (optionally filtered by cluster). |
+| `taskdock_upsert` | `cluster`, `title`, `source_agent`, `priority?`, `due_date?`, `focus_today?`, `focus_date?`, `notes?`, `sync?` | **Mandatory title deduplication** within `cluster` (case-insensitive, collapsed whitespace): updates existing open tasks via `PATCH` or creates via `POST` with `[via <source_agent>]` and Undo. |
+| `taskdock_done` | `cluster`, `source_agent`, `todo_id?`, `title?`, `sync?` | Completes an open task with Undo; **strictly refuses cross-cluster modifications**. |
+| `taskdock_weekly_review` | `days=7`, `cluster?`, `include_markdown=true` | Lists tasks completed in the last `days` days plus open tasks grouped by cluster, with an optional Markdown digest. |
+| `taskdock_sync` | *(none)* | Triggers fail-closed Private Hub Git sync (`POST /v1/sync`). |
+
+#### Security & Optional Server-Level Cluster Lock
+- **Loopback-only (`127.0.0.1` / `localhost`):** Reads `%LOCALAPPDATA%\TaskDock\local-api.json` dynamically per request (`no_proxy`), picks up live token rotations automatically, and sanitizes tokens out of all error paths.
+- **No `DELETE` and no shell `/run` tools.**
+- **Fail-open when `TaskDock.exe` is closed:** Uses direct in-process SQLite WAL fallback (preserving deduplication, cluster boundaries, and Undo), or returns structured `{"status": "OFFLINE", ...}` when `--no-fallback-cli` is passed.
+- **Optional cluster lock:** Pass `--cluster <slug>` (env `TASKDOCK_MCP_CLUSTER`) or `--cluster-config <path.json>` (env `TASKDOCK_MCP_CLUSTER_CONFIG`, reading `taskdock_cluster` or `cluster`) to lock writes to one cluster.
+
+#### Generic MCP Client Configuration (JSON)
+
+```json
+{
+  "mcpServers": {
+    "taskdock": {
+      "command": "C:\\Users\\<you>\\AppData\\Local\\Programs\\TaskDock\\taskdock-cli.exe",
+      "args": ["mcp"]
+    }
+  }
+}
 ```
