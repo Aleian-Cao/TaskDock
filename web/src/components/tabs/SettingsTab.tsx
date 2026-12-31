@@ -2,10 +2,14 @@ import {
   AlertTriangle,
   Check,
   Copy,
+  GitBranch,
   Plus,
   Power,
   RefreshCw,
   Save,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
   Trash2,
   Undo2,
   Wifi,
@@ -55,7 +59,10 @@ interface SettingsTabProps {
   onFocusSectionHandled?: () => void;
 }
 
-// UX: Single flat hairline sheet (zero card-ception, zero pastel badge walls, progressive disclosure for advanced dev fields).
+type SettingsSection = 'ai' | 'appearance' | 'sync' | 'api';
+
+// UX: Full-canvas 2-pane desktop Settings (Linear/VS Code style):
+// Left navigation rail with live status indicators + spacious right key-value rows (zero card-ception, zero clipping).
 export function SettingsTab({
   snap,
   t,
@@ -63,6 +70,7 @@ export function SettingsTab({
   focusSection,
   onFocusSectionHandled,
 }: SettingsTabProps) {
+  const [activeSection, setActiveSection] = useState<SettingsSection>('ai');
   const [draft, setDraft] = useState<AppConfig>(snap.config);
   const [remoteDraft, setRemoteDraft] = useState(snap.remoteUrl ?? '');
   const [varsState, setVarsState] = useState<LocalVars>({
@@ -153,10 +161,8 @@ export function SettingsTab({
 
   useEffect(() => {
     if (focusSection === 'ai') {
-      window.setTimeout(() => {
-        document.getElementById('settings-ai')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        onFocusSectionHandled?.();
-      }, 30);
+      setActiveSection('ai');
+      onFocusSectionHandled?.();
     }
   }, [focusSection, onFocusSectionHandled]);
 
@@ -164,7 +170,6 @@ export function SettingsTab({
     if (!diag.has_remote) {
       setJoinInfo(null);
       setJoinError(null);
-      setJoinLoading(false);
       return;
     }
     let cancelled = false;
@@ -175,10 +180,7 @@ export function SettingsTab({
         if (!cancelled) setJoinInfo(info);
       })
       .catch((e: unknown) => {
-        if (!cancelled) {
-          setJoinInfo(null);
-          setJoinError(String(e));
-        }
+        if (!cancelled) setJoinError(String(e));
       })
       .finally(() => {
         if (!cancelled) setJoinLoading(false);
@@ -186,71 +188,77 @@ export function SettingsTab({
     return () => {
       cancelled = true;
     };
-  }, [diag.has_remote, diag.remote_url, snap.remoteUrl, snap.config.data_dir, snap.config.machine_role]);
+  }, [diag.has_remote, snap.remoteUrl, snap.config.data_dir]);
 
   useEffect(() => {
-    const trimmed = cloneCodeOrUrl.trim();
-    if (!trimmed.startsWith('TD1:')) {
+    const raw = cloneCodeOrUrl.trim();
+    if (!raw || !raw.startsWith('TD1:')) {
       setParsedJoin(null);
       setParseError(null);
       return;
     }
     let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void parseSyncJoinCode(trimmed)
-        .then((info) => {
-          if (cancelled) return;
+    void parseSyncJoinCode(raw)
+      .then((info) => {
+        if (!cancelled) {
           setParsedJoin(info);
           setParseError(null);
-          if (!cloneRoleTouched && (info.suggestedRole === 'personal-pc' || info.suggestedRole === 'work-pc')) {
+          if (!cloneRoleTouched && info.suggestedRole) {
             setCloneRole(info.suggestedRole);
           }
-        })
-        .catch((e: unknown) => {
-          if (cancelled) return;
+        }
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
           setParsedJoin(null);
           setParseError(String(e));
-        });
-    }, 150);
+        }
+      });
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
     };
   }, [cloneCodeOrUrl, cloneRoleTouched]);
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(snap.config);
   const isAiDirty = JSON.stringify(draft.ai) !== JSON.stringify(snap.config.ai);
 
+  const setAiField = (patch: Partial<AppConfig['ai']>) => {
+    setDraft((prev) => ({
+      ...prev,
+      ai: { ...prev.ai, ...patch },
+    }));
+  };
+
+  const hasNgrokHeader = Object.keys(draft.ai.custom_headers ?? {}).some(
+    (k) => k.toLowerCase() === 'ngrok-skip-browser-warning'
+  );
+
+  const handleToggleNgrokHeader = (checked: boolean) => {
+    const next: Record<string, string> = {};
+    for (const [k, v] of Object.entries(draft.ai.custom_headers ?? {})) {
+      if (k.toLowerCase() !== 'ngrok-skip-browser-warning') next[k] = v;
+    }
+    if (checked) next['ngrok-skip-browser-warning'] = '1';
+    setAiField({ custom_headers: next });
+  };
+
   const hasAiEndpoint = Boolean(
     draft.ai.lan_base_url?.trim() || draft.ai.wan_base_url?.trim()
   );
-  const hasNgrokHeader = draft.ai.custom_headers['ngrok-skip-browser-warning'] === '1';
-
-  const setAiField = (patch: Partial<AppConfig['ai']>) => {
-    setDraft((prev) => ({ ...prev, ai: { ...prev.ai, ...patch } }));
-  };
-
-  const handleToggleNgrokHeader = (checked: boolean) => {
-    setDraft((prev) => {
-      const nextHeaders = { ...prev.ai.custom_headers };
-      if (checked) nextHeaders['ngrok-skip-browser-warning'] = '1';
-      else delete nextHeaders['ngrok-skip-browser-warning'];
-      return { ...prev, ai: { ...prev.ai, custom_headers: nextHeaders } };
-    });
-  };
 
   const handleSaveAiConfig = async () => {
     setAiBusy(true);
     setAiError(null);
     setAiNotice(null);
     try {
-      await saveAiConfig({
+      const cleaned = {
         ...draft.ai,
         lan_base_url: draft.ai.lan_base_url?.trim() || null,
         wan_base_url: draft.ai.wan_base_url?.trim() || null,
         model: draft.ai.model.trim(),
         profile_name: draft.ai.profile_name.trim(),
-      });
+      };
+      await saveAiConfig(cleaned);
       setAiNotice(t.settings.aiSavedConfigOk);
       onRefresh();
     } catch (e: unknown) {
@@ -261,21 +269,21 @@ export function SettingsTab({
   };
 
   const handleApplyAiProfileCode = async () => {
-    const trimmed = aiCodeInput.trim();
-    if (!trimmed) return;
+    const raw = aiCodeInput.trim();
+    if (!raw) return;
     setAiBusy(true);
     setAiError(null);
     setAiNotice(null);
     try {
-      const info = await parseAiProfileCode(trimmed);
-      const nextAi: AppConfig['ai'] = {
+      const parsed = await parseAiProfileCode(raw);
+      const nextAi = {
         ...draft.ai,
-        profile_name: info.profileName,
-        lan_base_url: info.lanBaseUrl,
-        wan_base_url: info.wanBaseUrl,
-        model: info.model,
-        custom_headers: { ...info.customHeaders },
-        private_ai_only: info.privateAiOnly,
+        profile_name: parsed.profileName || draft.ai.profile_name,
+        lan_base_url: parsed.lanBaseUrl,
+        wan_base_url: parsed.wanBaseUrl,
+        model: parsed.model,
+        custom_headers: parsed.customHeaders ?? {},
+        private_ai_only: parsed.privateAiOnly,
         from_sidecar: false,
       };
       setDraft((prev) => ({ ...prev, ai: nextAi }));
@@ -293,14 +301,6 @@ export function SettingsTab({
   const handleExportAiProfileCode = async () => {
     setAiError(null);
     try {
-      if (isAiDirty) {
-        await saveAiConfig({
-          ...draft.ai,
-          lan_base_url: draft.ai.lan_base_url?.trim() || null,
-          wan_base_url: draft.ai.wan_base_url?.trim() || null,
-        });
-        onRefresh();
-      }
       const info = await exportAiProfileCode();
       const ok = await copyToClipboard(info.code);
       if (ok) {
@@ -541,832 +541,1130 @@ export function SettingsTab({
       snap.lastSync?.status === 'NO_CHANGES');
 
   const apiRunning = localApiInfo?.running ?? Boolean(snap.localApiPort);
+  const activePort = localApiInfo?.port ?? snap.localApiPort ?? draft.local_api_port;
+
+  const themeBadge =
+    draft.theme === 'ins'
+      ? 'INS'
+      : draft.theme === 'dark'
+        ? 'Dark'
+        : draft.theme === 'light'
+          ? 'Light'
+          : 'Auto';
+
+  const navItems: Array<{
+    key: SettingsSection;
+    label: string;
+    icon: typeof ShieldCheck;
+    badge: string;
+    badgeTone: 'ok' | 'warn' | 'muted';
+  }> = [
+    {
+      key: 'ai',
+      label: t.settings.navAi,
+      icon: ShieldCheck,
+      badge: snap.aiHasApiKey ? 'DPAPI ✓' : t.settings.navStatusMissingKey,
+      badgeTone: snap.aiHasApiKey ? 'ok' : 'warn',
+    },
+    {
+      key: 'appearance',
+      label: t.settings.navAppearance,
+      icon: SlidersHorizontal,
+      badge: themeBadge,
+      badgeTone: 'muted',
+    },
+    {
+      key: 'sync',
+      label: t.settings.navSync,
+      icon: GitBranch,
+      badge: step3Ok ? '✓' : t.settings.navStatusLocal,
+      badgeTone: step3Ok ? 'ok' : 'muted',
+    },
+    {
+      key: 'api',
+      label: t.settings.navLocalApi,
+      icon: Terminal,
+      badge: apiRunning ? `:${activePort}` : t.common.off,
+      badgeTone: apiRunning ? 'ok' : 'muted',
+    },
+  ];
+
+  const badgeToneClass = (tone: 'ok' | 'warn' | 'muted') =>
+    tone === 'ok'
+      ? 'text-emerald-700 dark:text-emerald-400'
+      : tone === 'warn'
+        ? 'text-amber-700 dark:text-amber-300'
+        : 'td-muted';
 
   return (
-    <div className="mx-auto max-w-5xl space-y-3 pb-16 text-xs">
-      {errorMsg && (
-        <ErrorCard3Part
-          title={t.common.errorTitle}
-          cause={errorMsg}
-          actionLabel={t.common.close}
-          onAction={() => setErrorMsg(null)}
-        />
-      )}
-
-      {savedNotice && (
-        <div
-          role="status"
-          className="td-border border-l-2 border-l-emerald-600 px-3 py-1.5 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300"
-        >
-          {t.settings.savedOk}
-        </div>
-      )}
-
-      {/* Single flat hairline settings sheet — 4 compact divisions, zero nested cards, zero competing CTAs */}
-      <div className="td-surface td-border divide-y divide-[var(--td-border)] overflow-hidden rounded-md border">
-        {/* 1. AI NỘI BỘ (NDA-SAFE TASK INTAKE) — 10-second onboarding upfront, advanced fields collapsed */}
-        <section id="settings-ai" data-settings-ai="true" className="p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide">
-                {t.settings.aiSection}
-              </h3>
-              <span
-                className={`inline-flex items-center gap-1 text-[11px] font-medium ${
-                  draft.ai.private_ai_only
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    draft.ai.private_ai_only ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-amber-500'
-                  }`}
-                />
-                {draft.ai.profile_name || t.settings.aiProfileNamePlaceholder}
-                {draft.ai.model ? ` · ${draft.ai.model}` : ''}
-                {draft.ai.private_ai_only ? ` · ${t.settings.aiBadgePrivateOnly}` : ` · ${t.settings.aiBadgeCustomCloud}`}
-              </span>
-              {draft.ai.from_sidecar && (
-                <span className="td-muted font-mono text-[10px]">({t.settings.aiBadgeSidecar})</span>
-              )}
-            </div>
-
-            <button
-              type="button"
-              data-ai-test-btn="true"
-              disabled={aiTesting || !hasAiEndpoint}
-              onClick={() => void handleTestAiConnection()}
-              className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-            >
-              <Wifi className={`h-3 w-3 ${aiTesting ? 'animate-pulse' : ''}`} aria-hidden="true" />
-              {aiTesting ? t.settings.aiTestingBtn : t.settings.aiTestBtn}
-            </button>
+    <div className="flex h-full min-h-0 flex-col md:flex-row">
+      {/* Left Navigation Rail (full-height desktop sidebar, compact horizontal strip on mobile) */}
+      <aside className="td-border td-surface-subtle flex shrink-0 flex-col justify-between border-b md:w-60 md:border-b-0 md:border-r">
+        <div className="p-2 md:p-3">
+          <div className="td-muted hidden px-2.5 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-wider md:block">
+            {t.tabs.settings}
           </div>
-
-          {/* Primary daily control: Personal API Key (DPAPI) in 1 crisp row */}
-          <div className="mt-2.5 flex flex-col gap-1.5 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-1.5 sm:w-44 sm:shrink-0" title={t.settings.aiKeyHint}>
-              <span className="td-muted text-[11px] font-medium">{t.settings.aiKeyLabel.split('(')[0].trim()}</span>
-              <span
-                className={`font-mono text-[10px] font-semibold ${
-                  snap.aiHasApiKey
-                    ? 'text-emerald-700 dark:text-emerald-400'
-                    : 'text-amber-700 dark:text-amber-300'
-                }`}
-              >
-                {snap.aiHasApiKey ? 'DPAPI ✓' : '—'}
-              </span>
-            </div>
-            <div className="flex min-w-0 flex-1 items-center gap-1.5">
-              <input
-                type="password"
-                autoComplete="off"
-                data-ai-key-input="true"
-                value={aiKeyInput}
-                onChange={(e) => setAiKeyInput(e.target.value)}
-                placeholder={
-                  snap.aiHasApiKey ? t.settings.aiKeyReplacePlaceholder : t.settings.aiKeyPlaceholder
-                }
-                aria-label={t.settings.aiKeyLabel}
-                className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 font-mono text-[11px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
-              />
-              <button
-                type="button"
-                disabled={aiKeyBusy || !aiKeyInput.trim()}
-                onClick={() => void handleSaveAiKey()}
-                className="td-border shrink-0 rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-              >
-                {t.settings.aiSaveKeyBtn}
-              </button>
-              {snap.aiHasApiKey && (
+          <nav
+            aria-label={t.tabs.settings}
+            className="td-no-scrollbar flex gap-1 overflow-x-auto md:flex-col md:overflow-visible"
+          >
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const active = activeSection === item.key;
+              return (
                 <button
+                  key={item.key}
                   type="button"
-                  disabled={aiKeyBusy}
-                  onClick={() => void handleClearAiKey()}
-                  className="td-muted shrink-0 rounded px-2 py-1 text-[11px] hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-300"
+                  data-settings-nav={item.key}
+                  aria-current={active ? 'page' : undefined}
+                  onClick={() => setActiveSection(item.key)}
+                  className={`flex shrink-0 items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[12.5px] transition-colors md:w-full ${
+                    active
+                      ? 'bg-black/[0.08] font-semibold text-[color:var(--td-text)] dark:bg-white/[0.1]'
+                      : 'td-muted hover:bg-black/[0.04] hover:text-[color:var(--td-text)] dark:hover:bg-white/[0.05]'
+                  }`}
                 >
-                  {t.settings.aiClearKeyBtn}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span className="truncate">{item.label}</span>
+                  </span>
+                  <span
+                    className={`hidden shrink-0 font-mono text-[10px] font-medium md:inline ${badgeToneClass(item.badgeTone)}`}
+                  >
+                    {item.badge}
+                  </span>
                 </button>
-              )}
-            </div>
-          </div>
+              );
+            })}
+          </nav>
+        </div>
 
-          {/* Inline 1-line notices / health readout (zero giant pastel blocks) */}
-          {aiNotice && (
-            <p role="status" className="mt-1.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-              {aiNotice}
-            </p>
-          )}
-          {aiError && (
-            <div className="mt-2">
+        <div className="td-border hidden border-t p-3 md:block">
+          <button
+            type="button"
+            onClick={() => void quitApp()}
+            className="flex w-full items-center justify-center gap-1.5 rounded-md border border-red-500/30 px-2.5 py-1.5 text-[11.5px] font-medium text-red-700 transition-colors hover:bg-red-500/10 dark:text-red-300"
+          >
+            <Power className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>{t.settings.quitApp}</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Spacious Detail Canvas */}
+      <div className="relative min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-5 sm:px-8 sm:py-6 lg:px-10">
+        <div className="max-w-4xl pb-20 text-xs">
+          {errorMsg && (
+            <div className="mb-4">
               <ErrorCard3Part
-                title={t.settings.aiTestErrorTitle}
-                cause={aiError}
+                title={t.common.errorTitle}
+                cause={errorMsg}
                 actionLabel={t.common.close}
-                onAction={() => setAiError(null)}
+                onAction={() => setErrorMsg(null)}
               />
             </div>
           )}
-          {aiHealth && (
+
+          {savedNotice && (
             <div
               role="status"
-              data-ai-health-result="true"
-              className={`mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px] ${
-                aiHealth.ok
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-red-700 dark:text-red-400'
-              }`}
+              className="td-border mb-4 border-l-2 border-l-emerald-600 px-3 py-1.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300"
             >
-              <span className="font-semibold uppercase">
-                {aiHealth.endpointKind !== 'none' ? aiHealth.endpointKind : 'ERR'}
-              </span>
-              <span>{aiHealth.latencyMs} ms</span>
-              <span>· {aiHealth.modelFound ? t.settings.aiModelReady : t.settings.aiModelNotFound}</span>
-              <span className="font-sans">
-                — {snap.config.lang === 'vi' ? aiHealth.messageVi : aiHealth.messageEn}
-              </span>
-              {aiHealth.requestId && <span className="td-muted">({aiHealth.requestId})</span>}
+              {t.settings.savedOk}
             </div>
           )}
 
-          {/* Advanced AI Profile / LAN-WAN / TDAI1:... collapsed by default */}
-          <details className="mt-2.5" open={!hasAiEndpoint}>
-            <summary className="td-muted cursor-pointer select-none text-[11px] font-medium hover:text-[color:var(--td-text)]">
-              {t.settings.aiAdvancedToggle}
-            </summary>
-            <div className="mt-2.5 space-y-2.5 border-l border-[var(--td-border)] pl-3">
-              <div className="flex flex-wrap gap-1.5">
-                <input
-                  value={aiCodeInput}
-                  onChange={(e) => setAiCodeInput(e.target.value)}
-                  placeholder={t.settings.aiProfileCodePlaceholder}
-                  aria-label={t.settings.aiProfileCodeLabel}
-                  className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 font-mono text-[11px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  disabled={aiBusy || !aiCodeInput.trim()}
-                  onClick={() => void handleApplyAiProfileCode()}
-                  className="td-border shrink-0 rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-                >
-                  {t.settings.aiApplyCodeBtn}
-                </button>
-                <button
-                  type="button"
-                  disabled={aiBusy || !hasAiEndpoint}
-                  onClick={() => void handleExportAiProfileCode()}
-                  className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-                >
-                  {aiCopiedCode ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                  {aiCopiedCode ? t.settings.aiExportedCode : t.settings.aiExportCodeBtn}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <div>
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.aiProfileNameLabel}</label>
-                  <input
-                    value={draft.ai.profile_name}
-                    onChange={(e) => setAiField({ profile_name: e.target.value })}
-                    placeholder={t.settings.aiProfileNamePlaceholder}
-                    className="td-border w-full rounded border bg-transparent px-2 py-1 text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.aiModelLabel}</label>
-                  <input
-                    value={draft.ai.model}
-                    onChange={(e) => setAiField({ model: e.target.value })}
-                    placeholder={t.settings.aiModelPlaceholder}
-                    className="td-border w-full rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.aiLanUrlLabel}</label>
-                  <input
-                    value={draft.ai.lan_base_url ?? ''}
-                    onChange={(e) => setAiField({ lan_base_url: e.target.value || null })}
-                    placeholder={t.settings.aiLanUrlPlaceholder}
-                    className="td-border w-full rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-                  />
-                </div>
-                <div>
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.aiWanUrlLabel}</label>
-                  <input
-                    value={draft.ai.wan_base_url ?? ''}
-                    onChange={(e) => setAiField({ wan_base_url: e.target.value || null })}
-                    placeholder={t.settings.aiWanUrlPlaceholder}
-                    className="td-border w-full rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={hasNgrokHeader}
-                      onChange={(e) => handleToggleNgrokHeader(e.target.checked)}
-                    />
-                    <span>ngrok-skip-browser-warning: 1</span>
-                  </label>
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={draft.ai.private_ai_only}
-                      onChange={(e) => setAiField({ private_ai_only: e.target.checked })}
-                    />
-                    <span>{t.settings.aiPrivateOnlyLabel}</span>
-                  </label>
+          {/* PANE 1: AI NỘI BỘ (NDA-SAFE TASK INTAKE) */}
+          {activeSection === 'ai' && (
+            <section id="settings-ai" data-settings-ai="true">
+              <div className="td-border flex items-start justify-between gap-4 border-b pb-4">
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold tracking-tight">
+                    {t.settings.aiSection}
+                  </h2>
+                  <p className="td-muted mt-1 text-[12px]">{t.settings.aiNote}</p>
                 </div>
                 <button
                   type="button"
-                  disabled={aiBusy || !isAiDirty}
-                  onClick={() => void handleSaveAiConfig()}
-                  className="td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                  data-ai-test-btn="true"
+                  disabled={aiTesting || !hasAiEndpoint}
+                  onClick={() => void handleTestAiConnection()}
+                  className="td-surface td-border inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
                 >
-                  <Save className="h-3 w-3" aria-hidden="true" />
-                  {t.settings.aiSaveConfigBtn}
+                  <Wifi className={`h-3.5 w-3.5 ${aiTesting ? 'animate-pulse' : ''}`} aria-hidden="true" />
+                  <span>{aiTesting ? t.settings.aiTestingBtn : t.settings.aiTestBtn}</span>
                 </button>
               </div>
-            </div>
-          </details>
-        </section>
 
-        {/* 2. GIAO DIỆN, NGÔN NGỮ & THANH TASKBAR */}
-        <section className="p-3.5">
-          <h3 className="text-[11px] font-semibold uppercase tracking-wide">
-            {t.settings.appearanceSection}
-          </h3>
-
-          <div className="mt-2 grid grid-cols-2 items-end gap-2 sm:grid-cols-5">
-            <div className="min-w-0">
-              <label className="td-muted mb-0.5 block truncate text-[10.5px]">{t.settings.themeLabel}</label>
-              <select
-                value={draft.theme}
-                onChange={(e) => setDraft({ ...draft, theme: e.target.value as AppConfig['theme'] })}
-                className="td-surface td-border w-full rounded border px-2 py-1 text-[11.5px]"
-              >
-                <option value="dark">{t.settings.themeDarkShort}</option>
-                <option value="light">{t.settings.themeLight}</option>
-                <option value="ins">{t.settings.themeInsShort}</option>
-                <option value="system">{t.settings.themeSystem}</option>
-              </select>
-            </div>
-            <div className="min-w-0">
-              <label className="td-muted mb-0.5 block truncate text-[10.5px]">{t.settings.langLabel}</label>
-              <select
-                value={draft.lang}
-                onChange={(e) => setDraft({ ...draft, lang: e.target.value as AppConfig['lang'] })}
-                className="td-surface td-border w-full rounded border px-2 py-1 text-[11.5px]"
-              >
-                <option value="vi">Tiếng Việt</option>
-                <option value="en">English</option>
-              </select>
-            </div>
-            <div className="min-w-0">
-              <label className="td-muted mb-0.5 block truncate text-[10.5px]">{t.settings.dockLabel}</label>
-              <select
-                value={draft.dock_mode}
-                onChange={(e) =>
-                  setDraft({ ...draft, dock_mode: e.target.value as AppConfig['dock_mode'] })
-                }
-                className="td-surface td-border w-full rounded border px-2 py-1 text-[11.5px]"
-              >
-                <option value="taskbar_left">{t.settings.dockLeft}</option>
-                <option value="bottom_right">{t.settings.dockRight}</option>
-              </select>
-            </div>
-            <div className="min-w-0">
-              <label className="td-muted mb-0.5 block truncate text-[10.5px]" title={t.settings.hotkeyLabel}>
-                {t.settings.hotkeyLabel}
-              </label>
-              <input
-                value={draft.hotkey}
-                onChange={(e) => setDraft({ ...draft, hotkey: e.target.value })}
-                className="td-border w-full rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-              />
-            </div>
-            <div className="min-w-0">
-              <label className="td-muted mb-0.5 block truncate text-[10.5px]" title={t.settings.seasonalPreviewLabel}>
-                {t.settings.seasonalPreviewLabel}
-              </label>
-              <select
-                value={draft.seasonal_preview ?? ''}
-                disabled={!draft.seasonal_ui}
-                onChange={(e) =>
-                  setDraft({ ...draft, seasonal_preview: e.target.value ? e.target.value : null })
-                }
-                className="td-surface td-border w-full rounded border px-1.5 py-1 text-[11px] disabled:opacity-45"
-              >
-                <option value="">{t.settings.seasonalAuto}</option>
-                {ALL_HOLIDAYS.map((h) => (
-                  <option key={h} value={h}>
-                    {t.holidays[h]}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={draft.seasonal_ui}
-                onChange={(e) => setDraft({ ...draft, seasonal_ui: e.target.checked })}
-              />
-              <span>{t.appearance.seasonalToggle}</span>
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={draft.hide_on_fullscreen}
-                onChange={(e) => setDraft({ ...draft, hide_on_fullscreen: e.target.checked })}
-              />
-              <span>{t.settings.fullscreenLabel}</span>
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={draft.toast_enabled}
-                onChange={(e) => setDraft({ ...draft, toast_enabled: e.target.checked })}
-              />
-              <span>{t.settings.toastLabel}</span>
-            </label>
-            <label className="flex items-center gap-1.5">
-              <input
-                type="checkbox"
-                checked={draft.autostart}
-                onChange={(e) => setDraft({ ...draft, autostart: e.target.checked })}
-              />
-              <span>{t.settings.autostartLabel}</span>
-            </label>
-          </div>
-          {snap.shortcutWarning && (
-            <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-              {snap.shortcutWarning}
-            </p>
-          )}
-        </section>
-
-        {/* 3. ĐỒNG BỘ GITHUB (2-HUB) — Inline 3-step dots + collapsible TD1/Clone/LocalVars */}
-        <section className="p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2" data-sync-readiness="true">
-              <h3 className="text-[11px] font-semibold uppercase tracking-wide">
-                {t.settings.hubSection}
-              </h3>
-              <span className="td-muted font-mono text-[10.5px]">
-                <span className={step1Ok ? 'text-emerald-700 dark:text-emerald-400' : ''}>
-                  {t.settings.readinessStep1Title} {step1Ok ? '✓' : '·'}
-                </span>
-                {' · '}
-                <span className={step2Ok ? 'text-emerald-700 dark:text-emerald-400' : ''}>
-                  {t.settings.readinessStep2Title} {step2Ok ? '✓' : '·'}
-                </span>
-                {' · '}
-                <span className={step3Ok ? 'text-emerald-700 dark:text-emerald-400' : ''}>
-                  {t.settings.readinessStep3Title} {step3Ok ? '✓' : '·'}
-                </span>
-              </span>
-            </div>
-            <button
-              type="button"
-              disabled={syncing || !snap.dataDirValid}
-              onClick={() => void handleSyncNow()}
-              className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-            >
-              <RefreshCw className={`h-3 w-3 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
-              {syncing ? t.settings.syncing : t.settings.syncNowBtn}
-            </button>
-          </div>
-
-          {diag.missing_local_vars.length > 0 && (
-            <p role="alert" className="mt-1.5 text-[11px] text-amber-700 dark:text-amber-300">
-              {t.settings.missingVarsWarning}{' '}
-              <span className="font-mono font-semibold">{diag.missing_local_vars.join(', ')}</span>
-            </p>
-          )}
-
-          <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-12">
-            <div className="sm:col-span-5">
-              <PathField
-                label={t.settings.dataDirLabel}
-                value={draft.data_dir ?? ''}
-                onChange={(v) => setDraft({ ...draft, data_dir: v.trim() || null })}
-                placeholder={'C:\\Users\\you\\TaskDock-Data'}
-                openAriaLabel={t.settings.openHubFolder}
-                onOpen={draft.data_dir ? () => void openLocalPath(draft.data_dir!) : undefined}
-              />
-            </div>
-            <div className="sm:col-span-5">
-              <label className="td-muted mb-0.5 block text-[10.5px] font-semibold">
-                {t.settings.remoteUrlLabel}
-              </label>
-              <div className="flex gap-1.5">
-                <input
-                  value={remoteDraft}
-                  onChange={(e) => setRemoteDraft(e.target.value)}
-                  placeholder="https://github.com/<user>/TaskDock-Data.git"
-                  className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-                />
-                <button
-                  type="button"
-                  disabled={!snap.dataDirValid || !remoteDraft.trim()}
-                  onClick={() => void handleSaveRemote()}
-                  className="td-border shrink-0 rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-                >
-                  {t.settings.saveRemoteBtn}
-                </button>
-              </div>
-            </div>
-            <div className="sm:col-span-2">
-              <label className="td-muted mb-0.5 block text-[10.5px] font-semibold">
-                {t.settings.machineRoleLabel}
-              </label>
-              <input
-                value={draft.machine_role}
-                onChange={(e) => setDraft({ ...draft, machine_role: e.target.value })}
-                className="td-border w-full rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-              />
-            </div>
-          </div>
-
-          {syncResult && (
-            <div className="td-muted mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
-              <span>
-                <span className="font-mono font-semibold text-[color:var(--td-text)]">
-                  {syncResult.status}
-                </span>{' '}
-                — {snap.config.lang === 'vi' ? syncResult.message_vi : syncResult.message_en}
-              </span>
-              <span className="font-mono tabular-nums">{syncResult.timestamp_utc}</span>
-            </div>
-          )}
-
-          {/* Progressive disclosure: TD1 Join Code, Clone 1-click & Local Vars */}
-          <details className="mt-2.5">
-            <summary className="td-muted cursor-pointer select-none text-[11px] font-medium hover:text-[color:var(--td-text)]">
-              {t.settings.hubAdvancedToggle}
-            </summary>
-
-            <div className="mt-2.5 space-y-3 border-l border-[var(--td-border)] pl-3">
-              {/* TD1:... Join Code */}
-              <div data-join-code-card="true" className="space-y-1.5">
-                <div className="text-[11px] font-semibold">{t.settings.joinCodeSection}</div>
-                {!diag.has_remote ? (
-                  <p className="td-muted text-[11px]">{t.settings.joinCodeNoRemote}</p>
-                ) : joinLoading ? (
-                  <p className="td-muted text-[11px]">{t.settings.joinCodeLoading}</p>
-                ) : joinError ? (
-                  <ErrorCard3Part title={t.common.errorTitle} cause={joinError} />
-                ) : joinInfo ? (
-                  <>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <code
-                        data-join-code-value="true"
-                        className="td-surface-subtle td-border min-w-0 flex-1 select-all truncate rounded border px-2 py-1 font-mono text-[10.5px]"
-                        title={joinInfo.code}
-                      >
-                        {joinInfo.code}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyJoinCode()}
-                        className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                      >
-                        {copiedCode ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                        {copiedCode ? t.settings.joinCodeCopied : t.settings.joinCodeCopyBtn}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopyFallbackCmd()}
-                        className="td-muted shrink-0 rounded px-1.5 py-1 text-[10.5px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
-                      >
-                        {copiedCmd ? t.settings.joinCodeCopiedCmd : 'git clone'}
-                      </button>
+              <div className="divide-y divide-[var(--td-border)]">
+                {/* Row 1: Active Profile & Health Readout */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowAiStatus}</div>
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-2 text-[12.5px] font-medium">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          draft.ai.private_ai_only
+                            ? 'bg-emerald-600 dark:bg-emerald-400'
+                            : 'bg-amber-500'
+                        }`}
+                      />
+                      <span className="min-w-0 truncate">
+                        {draft.ai.profile_name || t.settings.aiProfileNamePlaceholder}
+                      </span>
                     </div>
-                    <p className="td-muted text-[10.5px]">{t.settings.joinCodeSafetyNote}</p>
-                  </>
-                ) : null}
-              </div>
-
-              {/* Clone 1-click */}
-              <form
-                data-clone-panel="true"
-                onSubmit={(e) => void handleCloneSubmit(e)}
-                className="space-y-2"
-              >
-                <div className="text-[11px] font-semibold">{t.settings.cloneSection}</div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                  <input
-                    value={cloneCodeOrUrl}
-                    onChange={(e) => setCloneCodeOrUrl(e.target.value)}
-                    placeholder={t.settings.cloneCodeOrUrlPlaceholder}
-                    className="td-border rounded border bg-transparent px-2 py-1 font-mono text-[11px] sm:col-span-5"
-                  />
-                  <input
-                    value={cloneTargetDir}
-                    onChange={(e) => setCloneTargetDir(e.target.value)}
-                    placeholder={'C:\\Users\\you\\TaskDock-Data'}
-                    className="td-border rounded border bg-transparent px-2 py-1 font-mono text-[11px] sm:col-span-3"
-                  />
-                  <select
-                    value={cloneRole}
-                    onChange={(e) => {
-                      setCloneRole(e.target.value);
-                      setCloneRoleTouched(true);
-                    }}
-                    className="td-surface td-border rounded border px-1.5 py-1 text-[11px] sm:col-span-2"
-                  >
-                    <option value="personal-pc">personal-pc</option>
-                    <option value="work-pc">work-pc</option>
-                  </select>
-                  <button
-                    type="submit"
-                    disabled={cloning || !cloneCodeOrUrl.trim() || !cloneTargetDir.trim()}
-                    className="td-border rounded border px-2 py-1 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5 sm:col-span-2"
-                  >
-                    {cloning ? t.settings.cloning : t.settings.cloneBtn}
-                  </button>
+                    <div className="td-muted flex flex-wrap items-center gap-x-2 gap-y-0.5 font-mono text-[11px]">
+                      <span>{draft.ai.model || t.settings.aiModelPlaceholder}</span>
+                      <span>·</span>
+                      <span
+                        className={
+                          draft.ai.private_ai_only
+                            ? 'text-emerald-700 dark:text-emerald-400'
+                            : 'text-amber-700 dark:text-amber-300'
+                        }
+                      >
+                        {draft.ai.private_ai_only
+                          ? t.settings.aiBadgePrivateOnly
+                          : t.settings.aiBadgeCustomCloud}
+                      </span>
+                      {draft.ai.from_sidecar && (
+                        <>
+                          <span>·</span>
+                          <span>{t.settings.aiBadgeSidecar}</span>
+                        </>
+                      )}
+                    </div>
+                    {aiHealth && (
+                      <div
+                        role="status"
+                        data-ai-health-result="true"
+                        className={`mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-l-2 pl-2.5 font-mono text-[11px] ${
+                          aiHealth.ok
+                            ? 'border-l-emerald-500 text-emerald-700 dark:text-emerald-400'
+                            : 'border-l-red-500 text-red-700 dark:text-red-400'
+                        }`}
+                      >
+                        <span className="font-semibold uppercase">
+                          {aiHealth.endpointKind !== 'none' ? aiHealth.endpointKind : 'ERR'}
+                        </span>
+                        <span>{aiHealth.latencyMs} ms</span>
+                        <span>· {aiHealth.modelFound ? t.settings.aiModelReady : t.settings.aiModelNotFound}</span>
+                        <span className="font-sans">
+                          — {snap.config.lang === 'vi' ? aiHealth.messageVi : aiHealth.messageEn}
+                        </span>
+                        {aiHealth.requestId && <span className="td-muted">({aiHealth.requestId})</span>}
+                      </div>
+                    )}
+                    {aiNotice && (
+                      <p role="status" className="text-[11.5px] font-medium text-emerald-700 dark:text-emerald-400">
+                        {aiNotice}
+                      </p>
+                    )}
+                    {aiError && (
+                      <ErrorCard3Part
+                        title={t.settings.aiTestErrorTitle}
+                        cause={aiError}
+                        actionLabel={t.common.close}
+                        onAction={() => setAiError(null)}
+                      />
+                    )}
+                  </div>
                 </div>
-                {parsedJoin && (
-                  <p className="font-mono text-[10.5px] text-emerald-700 dark:text-emerald-400">
-                    {t.settings.cloneParsedOk}: {parsedJoin.remoteUrl} ({parsedJoin.branch})
-                  </p>
-                )}
-                {parseError && (
-                  <p className="text-[11px] text-red-700 dark:text-red-400">{parseError}</p>
-                )}
-                {cloneSuccess && (
-                  <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
-                    {t.settings.cloneSuccess}
-                  </p>
-                )}
-                {cloneError && (
-                  <ErrorCard3Part
-                    title={t.settings.cloneErrorTitle}
-                    cause={`${cloneError} — ${t.settings.cloneErrorGuidance}`}
-                    actionLabel={t.common.retry}
-                    onAction={() => void handleCloneSubmit()}
-                  />
-                )}
-                <input
-                  value={cloneMachineName}
-                  onChange={(e) => setCloneMachineName(e.target.value)}
-                  placeholder={t.settings.machineNameLabel}
-                  aria-label={t.settings.machineNameLabel}
-                  className="hidden"
-                />
-              </form>
 
-              {/* Local Variables */}
-              {snap.dataDirValid && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold">{t.settings.localVarsSection}</span>
+                {/* Row 2: Personal API Key (DPAPI) */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div>
+                    <div className="text-[12.5px] font-medium">
+                      {t.settings.aiKeyLabel.split('(')[0].trim()}
+                    </div>
+                    <div
+                      className={`mt-0.5 font-mono text-[10.5px] font-medium ${
+                        snap.aiHasApiKey
+                          ? 'text-emerald-700 dark:text-emerald-400'
+                          : 'text-amber-700 dark:text-amber-300'
+                      }`}
+                    >
+                      {snap.aiHasApiKey ? t.settings.aiBadgeKeySaved : t.settings.aiBadgeKeyMissing}
+                    </div>
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        data-ai-key-input="true"
+                        value={aiKeyInput}
+                        onChange={(e) => setAiKeyInput(e.target.value)}
+                        placeholder={
+                          snap.aiHasApiKey
+                            ? t.settings.aiKeyReplacePlaceholder
+                            : t.settings.aiKeyPlaceholder
+                        }
+                        aria-label={t.settings.aiKeyLabel}
+                        className="td-surface td-border min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={aiKeyBusy || !aiKeyInput.trim()}
+                        onClick={() => void handleSaveAiKey()}
+                        className="td-surface td-border shrink-0 rounded-md border px-3 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                      >
+                        {t.settings.aiSaveKeyBtn}
+                      </button>
+                      {snap.aiHasApiKey && (
+                        <button
+                          type="button"
+                          disabled={aiKeyBusy}
+                          onClick={() => void handleClearAiKey()}
+                          className="td-muted shrink-0 rounded-md px-2.5 py-1.5 text-[11.5px] hover:bg-red-500/10 hover:text-red-700 dark:hover:text-red-300"
+                        >
+                          {t.settings.aiClearKeyBtn}
+                        </button>
+                      )}
+                    </div>
+                    <p className="td-muted text-[11px] leading-relaxed">{t.settings.aiKeyHint}</p>
+                  </div>
+                </div>
+
+                {/* Row 3: Team Profile Code (TDAI1:...) */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div>
+                    <div className="text-[12.5px] font-medium">
+                      {t.settings.aiProfileCodeLabel.split('(')[0].trim()}
+                    </div>
+                    <div className="td-muted mt-0.5 font-mono text-[10.5px]">TDAI1:...</div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      value={aiCodeInput}
+                      onChange={(e) => setAiCodeInput(e.target.value)}
+                      placeholder={t.settings.aiProfileCodePlaceholder}
+                      aria-label={t.settings.aiProfileCodeLabel}
+                      className="td-surface td-border min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] placeholder:text-[#8b94a3] focus:border-[var(--td-focus)] focus:outline-none"
+                    />
                     <button
                       type="button"
-                      onClick={() => void handleSaveVars()}
-                      className="td-border rounded border px-2 py-0.5 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                      disabled={aiBusy || !aiCodeInput.trim()}
+                      onClick={() => void handleApplyAiProfileCode()}
+                      className="td-surface td-border shrink-0 rounded-md border px-3 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
                     >
-                      {t.settings.saveVarsBtn}
+                      {t.settings.aiApplyCodeBtn}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={aiBusy || !hasAiEndpoint}
+                      onClick={() => void handleExportAiProfileCode()}
+                      className="td-surface td-border inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                    >
+                      {aiCopiedCode ? (
+                        <Check className="h-3.5 w-3.5 text-emerald-600" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )}
+                      <span>{aiCopiedCode ? t.settings.aiExportedCode : t.settings.aiExportCodeBtn}</span>
                     </button>
                   </div>
-                  <div className="space-y-1">
-                    {Object.entries(varsState.vars).map(([k, v]) => (
-                      <div key={k} className="flex items-center gap-1.5">
-                        <span className="w-36 shrink-0 truncate font-mono text-[10.5px] font-semibold">
-                          {k}
-                        </span>
+                </div>
+
+                {/* Row 4: Server Endpoints & Cloud Guard */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div>
+                    <div className="text-[12.5px] font-medium">{t.settings.rowAiServer}</div>
+                    <p className="td-muted mt-0.5 text-[11px]">LAN → WAN · /v1</p>
+                  </div>
+                  <div className="min-w-0 space-y-3">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.aiProfileNameLabel}
+                        </label>
                         <input
-                          value={v}
+                          value={draft.ai.profile_name}
+                          onChange={(e) => setAiField({ profile_name: e.target.value })}
+                          placeholder={t.settings.aiProfileNamePlaceholder}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px] focus:border-[var(--td-focus)] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.aiModelLabel}
+                        </label>
+                        <input
+                          value={draft.ai.model}
+                          onChange={(e) => setAiField({ model: e.target.value })}
+                          placeholder={t.settings.aiModelPlaceholder}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] focus:border-[var(--td-focus)] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2.5">
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.aiLanUrlLabel}
+                        </label>
+                        <input
+                          value={draft.ai.lan_base_url ?? ''}
+                          onChange={(e) => setAiField({ lan_base_url: e.target.value || null })}
+                          placeholder={t.settings.aiLanUrlPlaceholder}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] focus:border-[var(--td-focus)] focus:outline-none"
+                        />
+                      </div>
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.aiWanUrlLabel}
+                        </label>
+                        <input
+                          value={draft.ai.wan_base_url ?? ''}
+                          onChange={(e) => setAiField({ wan_base_url: e.target.value || null })}
+                          placeholder={t.settings.aiWanUrlPlaceholder}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] focus:border-[var(--td-focus)] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2 pt-0.5 text-[12px]">
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={hasNgrokHeader}
+                          onChange={(e) => handleToggleNgrokHeader(e.target.checked)}
+                        />
+                        <span>{t.settings.aiNgrokHeaderLabel}</span>
+                      </label>
+                      <label className="flex cursor-pointer items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={draft.ai.private_ai_only}
+                          onChange={(e) => setAiField({ private_ai_only: e.target.checked })}
+                        />
+                        <span>{t.settings.aiPrivateOnlyLabel}</span>
+                      </label>
+                    </div>
+                    {isAiDirty && (
+                      <div className="flex justify-end pt-1">
+                        <button
+                          type="button"
+                          disabled={aiBusy}
+                          onClick={() => void handleSaveAiConfig()}
+                          className="td-surface td-border inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                        >
+                          <Save className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{t.settings.aiSaveConfigBtn}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* PANE 2: GIAO DIỆN, INS MODE & TASKBAR */}
+          {activeSection === 'appearance' && (
+            <section data-settings-appearance="true">
+              <div className="td-border border-b pb-4">
+                <h2 className="text-[15px] font-semibold tracking-tight">
+                  {t.settings.appearanceSection}
+                </h2>
+              </div>
+
+              <div className="divide-y divide-[var(--td-border)]">
+                {/* Row 1: Theme & Language */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowAppearanceTheme}</div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className="td-muted mb-1 block text-[11px]">
+                        {t.settings.themeLabel}
+                      </label>
+                      <select
+                        value={draft.theme}
+                        onChange={(e) =>
+                          setDraft({ ...draft, theme: e.target.value as AppConfig['theme'] })
+                        }
+                        className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px]"
+                      >
+                        <option value="dark">{t.settings.themeDark}</option>
+                        <option value="light">{t.settings.themeLight}</option>
+                        <option value="ins">{t.settings.themeIns}</option>
+                        <option value="system">{t.settings.themeSystem}</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="td-muted mb-1 block text-[11px]">
+                        {t.settings.langLabel}
+                      </label>
+                      <select
+                        value={draft.lang}
+                        onChange={(e) =>
+                          setDraft({ ...draft, lang: e.target.value as AppConfig['lang'] })
+                        }
+                        className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px]"
+                      >
+                        <option value="vi">Tiếng Việt</option>
+                        <option value="en">English</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 2: Pill Placement & Global Shortcut */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowAppearancePill}</div>
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.dockLabel}
+                        </label>
+                        <select
+                          value={draft.dock_mode}
                           onChange={(e) =>
-                            setVarsState((prev) => ({
-                              ...prev,
-                              vars: { ...prev.vars, [k]: e.target.value },
-                            }))
+                            setDraft({
+                              ...draft,
+                              dock_mode: e.target.value as AppConfig['dock_mode'],
+                            })
                           }
-                          className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-0.5 font-mono text-[10.5px]"
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px]"
+                        >
+                          <option value="taskbar_left">{t.settings.dockLeft}</option>
+                          <option value="bottom_right">{t.settings.dockRight}</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.hotkeyLabel}
+                        </label>
+                        <input
+                          value={draft.hotkey}
+                          onChange={(e) => setDraft({ ...draft, hotkey: e.target.value })}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] focus:border-[var(--td-focus)] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+                    {snap.shortcutWarning && (
+                      <p className="text-[11.5px] text-amber-700 dark:text-amber-400">
+                        {snap.shortcutWarning}
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 3: Vietnamese Seasonal UI */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowAppearanceSeasonal}</div>
+                  <div className="space-y-3">
+                    <label className="flex cursor-pointer items-center gap-2 text-[12px]">
+                      <input
+                        type="checkbox"
+                        checked={draft.seasonal_ui}
+                        onChange={(e) => setDraft({ ...draft, seasonal_ui: e.target.checked })}
+                      />
+                      <span>{t.settings.seasonalLabel}</span>
+                    </label>
+                    <div className="max-w-sm">
+                      <label className="td-muted mb-1 block text-[11px]">
+                        {t.settings.seasonalPreviewLabel}
+                      </label>
+                      <select
+                        value={draft.seasonal_preview ?? ''}
+                        disabled={!draft.seasonal_ui}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            seasonal_preview: e.target.value ? e.target.value : null,
+                          })
+                        }
+                        className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 text-[12px] disabled:opacity-45"
+                      >
+                        <option value="">{t.settings.seasonalAuto}</option>
+                        {ALL_HOLIDAYS.map((h) => (
+                          <option key={h} value={h}>
+                            {t.holidays[h]}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 4: Windows Desktop Behavior */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowAppearanceBehavior}</div>
+                  <div className="space-y-2.5 text-[12px]">
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={draft.hide_on_fullscreen}
+                        onChange={(e) =>
+                          setDraft({ ...draft, hide_on_fullscreen: e.target.checked })
+                        }
+                      />
+                      <span>{t.settings.fullscreenLabel}</span>
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={draft.toast_enabled}
+                        onChange={(e) => setDraft({ ...draft, toast_enabled: e.target.checked })}
+                      />
+                      <span>{t.settings.toastLabel}</span>
+                    </label>
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="checkbox"
+                        checked={draft.autostart}
+                        onChange={(e) => setDraft({ ...draft, autostart: e.target.checked })}
+                      />
+                      <span>{t.settings.autostartLabel}</span>
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* PANE 3: PRIVATE HUB & GITHUB SYNC */}
+          {activeSection === 'sync' && (
+            <section data-settings-sync="true">
+              <div className="td-border flex items-start justify-between gap-4 border-b pb-4">
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold tracking-tight">
+                    {t.settings.hubSection}
+                  </h2>
+                  <p className="td-muted mt-1 text-[12px]">{t.settings.hubNote}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={syncing || !snap.dataDirValid}
+                  onClick={() => void handleSyncNow()}
+                  className="td-surface td-border inline-flex shrink-0 items-center gap-1.5 rounded-md border px-3 py-1.5 text-[12px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                >
+                  <RefreshCw className={`h-3.5 w-3.5 ${syncing ? 'animate-spin' : ''}`} aria-hidden="true" />
+                  <span>{syncing ? t.settings.syncing : t.settings.syncNowBtn}</span>
+                </button>
+              </div>
+
+              <div className="divide-y divide-[var(--td-border)]">
+                {/* Row 1: Readiness Status */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowSyncReadiness}</div>
+                  <div className="min-w-0 space-y-2" data-sync-readiness="true">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11.5px]">
+                      <span className={step1Ok ? 'font-medium text-emerald-700 dark:text-emerald-400' : 'td-muted'}>
+                        {t.settings.readinessStep1Title} {step1Ok ? '✓' : '·'}
+                      </span>
+                      <span className="td-muted">→</span>
+                      <span className={step2Ok ? 'font-medium text-emerald-700 dark:text-emerald-400' : 'td-muted'}>
+                        {t.settings.readinessStep2Title} {step2Ok ? '✓' : '·'}
+                      </span>
+                      <span className="td-muted">→</span>
+                      <span className={step3Ok ? 'font-medium text-emerald-700 dark:text-emerald-400' : 'td-muted'}>
+                        {t.settings.readinessStep3Title} {step3Ok ? '✓' : '·'}
+                      </span>
+                    </div>
+                    {syncResult && (
+                      <div className="td-muted flex flex-wrap items-center justify-between gap-2 text-[11.5px]">
+                        <span>
+                          <span className="font-mono font-semibold text-[color:var(--td-text)]">
+                            {syncResult.status}
+                          </span>{' '}
+                          — {snap.config.lang === 'vi' ? syncResult.message_vi : syncResult.message_en}
+                        </span>
+                        <span className="font-mono text-[10.5px] tabular-nums">
+                          {syncResult.timestamp_utc}
+                        </span>
+                      </div>
+                    )}
+                    {diag.missing_local_vars.length > 0 && (
+                      <p role="alert" className="text-[11.5px] text-amber-700 dark:text-amber-300">
+                        {t.settings.missingVarsWarning}{' '}
+                        <span className="font-mono font-semibold">
+                          {diag.missing_local_vars.join(', ')}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 2: Private Hub Folder & Machine Role */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.dataDirLabel}</div>
+                  <div className="min-w-0 space-y-3">
+                    <PathField
+                      label=""
+                      value={draft.data_dir ?? ''}
+                      onChange={(v) => setDraft({ ...draft, data_dir: v.trim() || null })}
+                      placeholder={'C:\\Users\\you\\TaskDock-Data'}
+                      openAriaLabel={t.settings.openHubFolder}
+                      onOpen={draft.data_dir ? () => void openLocalPath(draft.data_dir!) : undefined}
+                    />
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.machineRoleLabel}
+                        </label>
+                        <input
+                          value={draft.machine_role}
+                          onChange={(e) => setDraft({ ...draft, machine_role: e.target.value })}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]"
+                        />
+                      </div>
+                      <div>
+                        <label className="td-muted mb-1 block text-[11px]">
+                          {t.settings.machineNameLabel}
+                        </label>
+                        <input
+                          value={draft.machine_name}
+                          onChange={(e) => setDraft({ ...draft, machine_name: e.target.value })}
+                          className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Row 3: GitHub Private Repo URL (full width, zero clipping) */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.remoteUrlLabel}</div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      value={remoteDraft}
+                      onChange={(e) => setRemoteDraft(e.target.value)}
+                      placeholder="https://github.com/<user>/TaskDock-Data.git"
+                      className="td-surface td-border min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-[11.5px] focus:border-[var(--td-focus)] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={!snap.dataDirValid || !remoteDraft.trim()}
+                      onClick={() => void handleSaveRemote()}
+                      className="td-surface td-border shrink-0 rounded-md border px-3 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                    >
+                      {t.settings.saveRemoteBtn}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 4: Multi-PC Pairing (TD1:... + Clone 1-click) */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div>
+                    <div className="text-[12.5px] font-medium">{t.settings.rowSyncPairing}</div>
+                    <div className="td-muted mt-0.5 font-mono text-[10.5px]">TD1:... · Clone</div>
+                  </div>
+                  <div className="min-w-0 space-y-4">
+                    {/* TD1:... Join Code */}
+                    <div data-join-code-card="true" className="space-y-1.5">
+                      <div className="text-[12px] font-medium">{t.settings.joinCodeSection}</div>
+                      {!diag.has_remote ? (
+                        <p className="td-muted text-[11.5px]">{t.settings.joinCodeNoRemote}</p>
+                      ) : joinLoading ? (
+                        <p className="td-muted text-[11.5px]">{t.settings.joinCodeLoading}</p>
+                      ) : joinError ? (
+                        <ErrorCard3Part title={t.common.errorTitle} cause={joinError} />
+                      ) : joinInfo ? (
+                        <>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <code
+                              data-join-code-value="true"
+                              className="td-surface-subtle td-border min-w-0 flex-1 select-all truncate rounded-md border px-2.5 py-1.5 font-mono text-[11px]"
+                              title={joinInfo.code}
+                            >
+                              {joinInfo.code}
+                            </code>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyJoinCode()}
+                              className="td-surface td-border inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                            >
+                              {copiedCode ? (
+                                <Check className="h-3.5 w-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="h-3.5 w-3.5" />
+                              )}
+                              <span>{copiedCode ? t.settings.joinCodeCopied : t.settings.joinCodeCopyBtn}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleCopyFallbackCmd()}
+                              className="td-muted shrink-0 rounded-md px-2 py-1.5 text-[11px] hover:bg-black/5 hover:text-inherit dark:hover:bg-white/5"
+                            >
+                              {copiedCmd ? t.settings.joinCodeCopiedCmd : 'git clone'}
+                            </button>
+                          </div>
+                          <p className="td-muted text-[11px]">{t.settings.joinCodeSafetyNote}</p>
+                        </>
+                      ) : null}
+                    </div>
+
+                    {/* Clone 1-click */}
+                    <form
+                      data-clone-panel="true"
+                      onSubmit={(e) => void handleCloneSubmit(e)}
+                      className="space-y-2.5 pt-1"
+                    >
+                      <div className="text-[12px] font-medium">{t.settings.cloneSection}</div>
+                      <input
+                        value={cloneCodeOrUrl}
+                        onChange={(e) => setCloneCodeOrUrl(e.target.value)}
+                        placeholder={t.settings.cloneCodeOrUrlPlaceholder}
+                        className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]"
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          value={cloneTargetDir}
+                          onChange={(e) => setCloneTargetDir(e.target.value)}
+                          placeholder={'C:\\Users\\you\\TaskDock-Data'}
+                          className="td-surface td-border min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]"
+                        />
+                        <select
+                          value={cloneRole}
+                          onChange={(e) => {
+                            setCloneRole(e.target.value);
+                            setCloneRoleTouched(true);
+                          }}
+                          className="td-surface td-border rounded-md border px-2.5 py-1.5 text-[11.5px]"
+                        >
+                          <option value="personal-pc">personal-pc</option>
+                          <option value="work-pc">work-pc</option>
+                        </select>
+                        <button
+                          type="submit"
+                          disabled={cloning || !cloneCodeOrUrl.trim() || !cloneTargetDir.trim()}
+                          className="td-surface td-border shrink-0 rounded-md border px-3 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                        >
+                          {cloning ? t.settings.cloning : t.settings.cloneBtn}
+                        </button>
+                      </div>
+                      {parsedJoin && (
+                        <p className="font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
+                          {t.settings.cloneParsedOk}: {parsedJoin.remoteUrl} ({parsedJoin.branch})
+                        </p>
+                      )}
+                      {parseError && (
+                        <p className="text-[11.5px] text-red-700 dark:text-red-400">{parseError}</p>
+                      )}
+                      {cloneSuccess && (
+                        <p className="text-[11.5px] text-emerald-700 dark:text-emerald-400">
+                          {t.settings.cloneSuccess}
+                        </p>
+                      )}
+                      {cloneError && (
+                        <ErrorCard3Part
+                          title={t.settings.cloneErrorTitle}
+                          cause={`${cloneError} — ${t.settings.cloneErrorGuidance}`}
+                          actionLabel={t.common.retry}
+                          onAction={() => void handleCloneSubmit()}
+                        />
+                      )}
+                      <input
+                        value={cloneMachineName}
+                        onChange={(e) => setCloneMachineName(e.target.value)}
+                        placeholder={t.settings.machineNameLabel}
+                        aria-label={t.settings.machineNameLabel}
+                        className="hidden"
+                      />
+                    </form>
+                  </div>
+                </div>
+
+                {/* Row 5: Local Path Variables */}
+                {snap.dataDirValid && (
+                  <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                    <div>
+                      <div className="text-[12.5px] font-medium">
+                        {t.settings.localVarsSection.split('(')[0].trim()}
+                      </div>
+                      <div className="td-muted mt-0.5 font-mono text-[10.5px]">local-vars.json</div>
+                    </div>
+                    <div className="min-w-0 space-y-2">
+                      {Object.entries(varsState.vars).map(([k, v]) => (
+                        <div key={k} className="flex items-center gap-2">
+                          <span className="w-36 shrink-0 truncate font-mono text-[11px] font-semibold">
+                            {k}
+                          </span>
+                          <input
+                            value={v}
+                            onChange={(e) =>
+                              setVarsState((prev) => ({
+                                ...prev,
+                                vars: { ...prev.vars, [k]: e.target.value },
+                              }))
+                            }
+                            className="td-surface td-border min-w-0 flex-1 rounded-md border px-2 py-1 font-mono text-[11px]"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVarsState((prev) => {
+                                const next = { ...prev.vars };
+                                delete next[k];
+                                return { ...prev, vars: next };
+                              })
+                            }
+                            aria-label={`${t.settings.removeVarAria} ${k}`}
+                            className="td-muted rounded p-1 hover:text-red-500"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
+                      ))}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          placeholder={t.settings.varNamePlaceholder}
+                          value={newVarKey}
+                          onChange={(e) => setNewVarKey(e.target.value)}
+                          className="td-surface td-border w-36 rounded-md border px-2 py-1 font-mono text-[11px]"
+                        />
+                        <input
+                          placeholder={t.settings.varPathPlaceholder}
+                          value={newVarVal}
+                          onChange={(e) => setNewVarVal(e.target.value)}
+                          className="td-surface td-border min-w-0 flex-1 rounded-md border px-2 py-1 font-mono text-[11px]"
                         />
                         <button
                           type="button"
-                          onClick={() =>
-                            setVarsState((prev) => {
-                              const next = { ...prev.vars };
-                              delete next[k];
-                              return { ...prev, vars: next };
-                            })
-                          }
-                          aria-label={`${t.settings.removeVarAria} ${k}`}
-                          className="td-muted rounded p-1 hover:text-red-500"
+                          onClick={handleAddVar}
+                          className="td-surface td-border inline-flex shrink-0 items-center gap-1 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
                         >
-                          <Trash2 className="h-3 w-3" aria-hidden="true" />
+                          <Plus className="h-3 w-3" aria-hidden="true" />
+                          <span>{t.settings.addVarBtn}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveVars()}
+                          className="td-surface td-border shrink-0 rounded-md border px-2.5 py-1 text-[11px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                        >
+                          {t.settings.saveVarsBtn}
                         </button>
                       </div>
-                    ))}
-                    <div className="flex items-center gap-1.5 pt-1">
+                    </div>
+                  </div>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* PANE 4: LOCAL AGENT API (127.0.0.1) */}
+          {activeSection === 'api' && (
+            <section data-settings-local-api="true">
+              <div className="td-border flex items-start justify-between gap-4 border-b pb-4">
+                <div className="min-w-0">
+                  <h2 className="text-[15px] font-semibold tracking-tight">
+                    {t.settings.localApiSection}
+                  </h2>
+                  <p className="td-muted mt-1 text-[12px]">{t.settings.localApiNote}</p>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={!activeApiBaseUrl}
+                    onClick={() => void handleCopyApiUrl()}
+                    className="td-surface td-border inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                  >
+                    {apiCopiedUrl ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>{apiCopiedUrl ? t.settings.localApiCopiedUrl : t.settings.localApiCopyUrlBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!apiRunning}
+                    onClick={() => void handleCopyApiToken()}
+                    className="td-surface td-border inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                  >
+                    {apiCopiedToken ? (
+                      <Check className="h-3.5 w-3.5 text-emerald-600" />
+                    ) : (
+                      <Copy className="h-3.5 w-3.5" />
+                    )}
+                    <span>
+                      {apiCopiedToken ? t.settings.localApiCopiedToken : t.settings.localApiCopyTokenBtn}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="divide-y divide-[var(--td-border)]">
+                {/* Row 1: Service Toggle & Live Endpoint */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowApiStatus}</div>
+                  <div className="min-w-0 space-y-2">
+                    <label className="flex cursor-pointer items-center gap-2 text-[12px]">
                       <input
-                        placeholder={t.settings.varNamePlaceholder}
-                        value={newVarKey}
-                        onChange={(e) => setNewVarKey(e.target.value)}
-                        className="td-border w-36 rounded border bg-transparent px-2 py-0.5 font-mono text-[10.5px]"
+                        type="checkbox"
+                        checked={draft.local_api_enabled}
+                        onChange={(e) =>
+                          setDraft({ ...draft, local_api_enabled: e.target.checked })
+                        }
                       />
+                      <span>{t.settings.localApiEnableLabel}</span>
+                    </label>
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[11.5px]">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span
+                          className={`h-2 w-2 rounded-full ${
+                            apiRunning ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-slate-400'
+                          }`}
+                        />
+                        <span>{activeApiBaseUrl ?? t.settings.localApiStatusStopped}</span>
+                      </span>
+                      <span className="td-muted">· {t.settings.localApiSecurityBadge}</span>
+                    </div>
+                    {apiNotice && (
+                      <p role="status" className="text-[11.5px] text-emerald-700 dark:text-emerald-400">
+                        {apiNotice}
+                      </p>
+                    )}
+                    {apiError && (
+                      <ErrorCard3Part
+                        title={t.common.errorTitle}
+                        cause={apiError}
+                        actionLabel={t.common.close}
+                        onAction={() => setApiError(null)}
+                      />
+                    )}
+                  </div>
+                </div>
+
+                {/* Row 2: Port & Discovery File */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.rowApiEndpoint}</div>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[110px_minmax(0,1fr)]">
+                    <div>
+                      <label className="td-muted mb-1 block text-[11px]">
+                        {t.settings.localApiPortLabel.split('(')[0].trim()}
+                      </label>
                       <input
-                        placeholder={t.settings.varPathPlaceholder}
-                        value={newVarVal}
-                        onChange={(e) => setNewVarVal(e.target.value)}
-                        className="td-border min-w-0 flex-1 rounded border bg-transparent px-2 py-0.5 font-mono text-[10.5px]"
+                        type="number"
+                        min={1024}
+                        max={65535}
+                        value={draft.local_api_port}
+                        onChange={(e) =>
+                          setDraft({
+                            ...draft,
+                            local_api_port: Math.min(
+                              65535,
+                              Math.max(1024, Number(e.target.value) || 47821)
+                            ),
+                          })
+                        }
+                        className="td-surface td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]"
                       />
-                      <button
-                        type="button"
-                        onClick={handleAddVar}
-                        className="td-border inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
-                      >
-                        <Plus className="h-3 w-3" aria-hidden="true" />
-                        {t.settings.addVarBtn}
-                      </button>
+                    </div>
+                    <div className="min-w-0">
+                      <label className="td-muted mb-1 block text-[11px]">
+                        {t.settings.localApiDiscoveryLabel}
+                      </label>
+                      <input
+                        readOnly
+                        value={activeApiDiscoveryPath}
+                        className="td-surface-subtle td-border w-full rounded-md border px-2.5 py-1.5 font-mono text-[11px]"
+                      />
                     </div>
                   </div>
                 </div>
-              )}
-            </div>
-          </details>
-        </section>
 
-        {/* 4. LOCAL AGENT API (127.0.0.1) — 1 compact line + collapsible details */}
-        <section data-settings-local-api="true" className="p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-              <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide">
-                <input
-                  type="checkbox"
-                  checked={draft.local_api_enabled}
-                  onChange={(e) => setDraft({ ...draft, local_api_enabled: e.target.checked })}
-                />
-                <span>{t.settings.localApiSection}</span>
-              </label>
-              <span className="inline-flex items-center gap-1.5 font-mono text-[11px]">
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    apiRunning ? 'bg-emerald-600 dark:bg-emerald-400' : 'bg-slate-400'
-                  }`}
-                />
-                <span>{activeApiBaseUrl ?? t.settings.localApiStatusStopped}</span>
-              </span>
-              <span className="td-muted hidden text-[10.5px] md:inline">
-                · {t.settings.localApiSecurityBadge}
-              </span>
-            </div>
-
-            <div className="flex shrink-0 items-center gap-1.5">
-              <button
-                type="button"
-                disabled={!activeApiBaseUrl}
-                onClick={() => void handleCopyApiUrl()}
-                className="td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-              >
-                {apiCopiedUrl ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                {apiCopiedUrl ? t.settings.localApiCopiedUrl : t.settings.localApiCopyUrlBtn}
-              </button>
-              <button
-                type="button"
-                disabled={!apiRunning}
-                onClick={() => void handleCopyApiToken()}
-                className="td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[11px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
-              >
-                {apiCopiedToken ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
-                {apiCopiedToken ? t.settings.localApiCopiedToken : t.settings.localApiCopyTokenBtn}
-              </button>
-            </div>
-          </div>
-
-          {apiNotice && (
-            <p role="status" className="mt-1.5 text-[11px] text-emerald-700 dark:text-emerald-400">
-              {apiNotice}
-            </p>
-          )}
-          {apiError && (
-            <div className="mt-2">
-              <ErrorCard3Part
-                title={t.common.errorTitle}
-                cause={apiError}
-                actionLabel={t.common.close}
-                onAction={() => setApiError(null)}
-              />
-            </div>
-          )}
-
-          <details className="mt-2">
-            <summary className="td-muted cursor-pointer select-none text-[11px] font-medium hover:text-[color:var(--td-text)]">
-              {t.settings.localApiAdvancedToggle}
-            </summary>
-            <div className="mt-2 space-y-2 border-l border-[var(--td-border)] pl-3">
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
-                <div className="sm:col-span-2">
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.localApiPortLabel}</label>
-                  <input
-                    type="number"
-                    min={1024}
-                    max={65535}
-                    value={draft.local_api_port}
-                    onChange={(e) =>
-                      setDraft({
-                        ...draft,
-                        local_api_port: Math.min(65535, Math.max(1024, Number(e.target.value) || 47821)),
-                      })
-                    }
-                    className="td-border w-full rounded border bg-transparent px-2 py-1 font-mono text-[11px]"
-                  />
-                </div>
-                <div className="sm:col-span-6">
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.localApiDiscoveryLabel}</label>
-                  <input
-                    readOnly
-                    value={activeApiDiscoveryPath}
-                    className="td-surface-subtle td-border w-full rounded border px-2 py-1 font-mono text-[10.5px]"
-                  />
-                </div>
-                <div className="sm:col-span-4">
-                  <label className="td-muted mb-0.5 block text-[10.5px]">{t.settings.localApiTokenLabel}</label>
-                  <div className="flex gap-1.5">
+                {/* Row 3: Bearer Token & Rotation */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">
+                    {t.settings.localApiTokenLabel.split('(')[0].trim()}
+                  </div>
+                  <div className="flex items-center gap-2">
                     <input
                       readOnly
                       value={localApiInfo?.tokenPreview || '—'}
-                      className="td-surface-subtle td-border min-w-0 flex-1 rounded border px-2 py-1 font-mono text-[10.5px]"
+                      className="td-surface-subtle td-border min-w-0 flex-1 rounded-md border px-2.5 py-1.5 font-mono text-[11.5px]"
                     />
                     <button
                       type="button"
                       disabled={apiRotating || !apiRunning}
                       onClick={() => void handleRotateApiToken()}
-                      className="td-border shrink-0 rounded border px-2 py-1 text-[10.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
+                      className="td-surface td-border shrink-0 rounded-md border px-3 py-1.5 text-[11.5px] font-medium hover:bg-black/5 disabled:opacity-40 dark:hover:bg-white/5"
                     >
-                      {apiRotating ? t.settings.localApiRotatingToken : t.settings.localApiRotateTokenBtn}
+                      {apiRotating
+                        ? t.settings.localApiRotatingToken
+                        : t.settings.localApiRotateTokenBtn}
                     </button>
                   </div>
                 </div>
-              </div>
 
-              <div className="relative">
-                <pre className="td-surface-subtle td-border overflow-x-auto rounded border p-2 font-mono text-[10px] leading-relaxed">
-                  {localApiExampleSnippet}
-                </pre>
+                {/* Row 4: PowerShell & curl examples */}
+                <div className="grid grid-cols-1 gap-2 py-4 sm:grid-cols-[200px_minmax(0,1fr)] sm:items-start sm:gap-6">
+                  <div className="text-[12.5px] font-medium">{t.settings.localApiExamplesToggle}</div>
+                  <div className="td-surface-subtle td-border min-w-0 overflow-hidden rounded-md border">
+                    <div className="td-border flex items-center justify-between border-b px-3 py-1.5">
+                      <span className="td-muted font-mono text-[10.5px]">PowerShell · curl</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyApiExample()}
+                        className="td-surface td-border inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10.5px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                      >
+                        {apiCopiedExample ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                        <span>
+                          {apiCopiedExample
+                            ? t.settings.localApiCopiedExample
+                            : t.settings.localApiCopyExampleBtn}
+                        </span>
+                      </button>
+                    </div>
+                    <pre className="overflow-x-auto p-3 font-mono text-[10.5px] leading-relaxed">
+                      {localApiExampleSnippet}
+                    </pre>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Mobile Quit button (hidden on desktop where it lives in left rail) */}
+          <div className="mt-6 flex justify-end md:hidden">
+            <button
+              type="button"
+              onClick={() => void quitApp()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-red-500/35 px-3 py-1.5 text-[11.5px] font-medium text-red-700 hover:bg-red-500/10 dark:text-red-300"
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.settings.quitApp}</span>
+            </button>
+          </div>
+
+          {/* Single Primary CTA on Settings: Sticky Save Bar when dirty */}
+          {isDirty && (
+            <div className="td-surface td-border sticky bottom-2 z-30 mt-4 flex items-center justify-between gap-3 rounded-md border border-l-4 border-l-amber-500 px-3.5 py-2.5 shadow-md">
+              <div className="flex items-center gap-2">
+                <AlertTriangle
+                  className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400"
+                  aria-hidden="true"
+                />
+                <span className="font-semibold">{t.settings.dirtyBanner}</span>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleCopyApiExample()}
-                  className="td-surface td-border absolute right-1.5 top-1.5 inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium hover:bg-black/5 dark:hover:bg-white/5"
+                  onClick={() => setDraft(snap.config)}
+                  className="td-border inline-flex items-center gap-1 rounded-md border px-2.5 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/5"
                 >
-                  {apiCopiedExample ? <Check className="h-2.5 w-2.5 text-emerald-600" /> : <Copy className="h-2.5 w-2.5" />}
-                  {apiCopiedExample ? t.settings.localApiCopiedExample : t.settings.localApiCopyExampleBtn}
+                  <Undo2 className="h-3 w-3" aria-hidden="true" />
+                  <span>{t.settings.discardChangesBtn}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleSaveSettings()}
+                  className="td-cta inline-flex items-center gap-1 rounded-md px-3 py-1 font-semibold"
+                >
+                  <Save className="h-3 w-3" aria-hidden="true" />
+                  <span>{t.settings.saveChangesBtn}</span>
                 </button>
               </div>
             </div>
-          </details>
-        </section>
-      </div>
-
-      {/* Minimal footer row */}
-      <div className="flex items-center justify-end pt-0.5">
-        <button
-          type="button"
-          onClick={() => void quitApp()}
-          className="inline-flex shrink-0 items-center gap-1 rounded border border-red-500/35 px-2.5 py-1 text-[11px] font-medium text-red-700 hover:bg-red-500/10 dark:text-red-300"
-        >
-          <Power className="h-3 w-3" aria-hidden="true" />
-          {t.settings.quitApp}
-        </button>
-      </div>
-
-      {/* Single Primary CTA on Settings: Sticky Save Bar when dirty */}
-      {isDirty && (
-        <div className="td-surface td-border sticky bottom-2 z-30 flex items-center justify-between gap-3 rounded-md border border-l-4 border-l-amber-500 px-3.5 py-2 shadow-md">
-          <div className="flex items-center gap-2">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
-            <span className="font-semibold">{t.settings.dirtyBanner}</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setDraft(snap.config)}
-              className="td-border inline-flex items-center gap-1 rounded border px-2.5 py-1 font-medium hover:bg-black/5 dark:hover:bg-white/5"
-            >
-              <Undo2 className="h-3 w-3" aria-hidden="true" />
-              {t.settings.discardChangesBtn}
-            </button>
-            <button
-              type="button"
-              onClick={() => void handleSaveSettings()}
-              className="td-cta inline-flex items-center gap-1 rounded px-3 py-1 font-semibold"
-            >
-              <Save className="h-3 w-3" aria-hidden="true" />
-              {t.settings.saveChangesBtn}
-            </button>
-          </div>
+          )}
         </div>
-      )}
+      </div>
     </div>
   );
 }

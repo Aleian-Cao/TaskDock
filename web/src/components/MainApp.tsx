@@ -293,8 +293,14 @@ export function MainApp() {
         <SeasonalRibbon spec={seasonal} />
       </header>
 
-      {/* Main content canvas */}
-      <main className="min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-3.5">
+      {/* Main content canvas — Settings uses full-bleed 2-pane split view */}
+      <main
+        className={
+          tab === 'settings' && snap
+            ? 'min-h-0 flex-1 overflow-hidden'
+            : 'min-h-0 flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-3.5'
+        }
+      >
         {!snap && !error && (
           <div className="space-y-2" aria-busy="true">
             <div className="h-7 w-56 animate-pulse rounded bg-slate-200 dark:bg-slate-800" />
